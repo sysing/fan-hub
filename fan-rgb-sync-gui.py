@@ -85,7 +85,7 @@ def compute_target(cfg, rpm):
 # ---------------- app ----------------
 class FanRgbGui(tk.Tk):
     def __init__(self):
-        super().__init__()
+        super().__init__(className="fan-rgb-sync-gui")
         self.title("Nitro RGB Fan Sync")
         self.resizable(False, False)
         self.configure(bg="#16181d")
