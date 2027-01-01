@@ -86,6 +86,17 @@ Changes are written atomically to `~/.config/fan-hub/config.json`; the daemon
 reloads on mtime change within one sample period. `Reload from disk` refreshes
 the window from the file, `Defaults` resets to built-in defaults.
 
+## Widget
+
+`fan-hub-widget` (or **Fan Hub Widget** in the app launcher) is a compact
+always-on-top, display-only widget showing every fan's live RPM with a PWM
+duty bar:
+
+- drag anywhere to move it (position saved to `~/.config/fan-hub/widget.json`)
+- **✎ Edit** button (or right-click → *Edit…*) opens the main Fan Hub GUI;
+  it does not control fans itself, it only reads sysfs
+- right-click → *Quit widget*
+
 ## Config
 
 ```json

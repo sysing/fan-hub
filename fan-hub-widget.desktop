@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Fan Hub Widget
+Comment=Compact desktop widget showing CPU, case and GPU fan speeds
+Exec=fan-hub-widget
+Icon=fan-hub
+StartupWMClass=fan-hub-widget
+Terminal=false
+Categories=Settings;HardwareSettings;

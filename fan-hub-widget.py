@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""
+fan-hub-widget.py — compact always-on-top desktop widget for Fan Hub.
+
+Shows live RPM and PWM duty for every controllable fan channel
+(CPU / case / GPU). Drag anywhere to move it, double-click (or right-click
+→ Open Fan Hub) to open the main control panel, right-click → Quit.
+
+Reads hwmon sysfs directly, so it works without root or the daemon and
+does not touch any hardware. Position is saved to
+~/.config/fan-hub/widget.json.
+"""
+
+import glob
+import json
+import os
+import re
+import subprocess
+import tkinter as tk
+
+CONFIG_FILE = os.environ.get(
+    "FAN_HUB_CONFIG",
+    os.path.join(os.path.expanduser("~"), ".config", "fan-hub", "config.json"),
+)
+POS_FILE = os.path.join(os.path.dirname(CONFIG_FILE), "widget.json")
+DEFAULT_LABELS = {
+    "nct6792:pwm1": "CPU",
+    "nct6792:pwm2": "CASE",
+    "amdgpu:pwm1": "GPU",
+}
+CHANNEL_COLORS = ["#4da6ff", "#7ddc8f", "#ffb84d", "#c46bff", "#ff5a5a"]
+BG = "#16181d"
+CARD = "#1e2129"
+LINE = "#2a2e39"
+FG = "#e6e6e6"
+DIM = "#8a93a6"
+WIDTH = 230
+
+
+def read_str(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def read_int(path):
+    try:
+        with open(path) as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def discover():
+    """Return ordered list of fan channel dicts from /sys/class/hwmon."""
+    chans = []
+    for h in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        name = read_str(os.path.join(h, "name"))
+        if not name:
+            continue
+        for path in sorted(glob.glob(os.path.join(h, "fan*_input"))):
+            m = re.search(r"fan(\d+)_input$", path)
+            if not m:
+                continue
+            idx = m.group(1)
+            pwm = os.path.join(h, f"pwm{idx}")
+            enable = pwm + "_enable"
+            if not (os.path.exists(pwm) and os.path.exists(enable)):
+                continue
+            rpm = read_int(path)
+            if name != "amdgpu" and not rpm:
+                continue
+            chans.append({
+                "id": f"{name}:pwm{idx}",
+                "name": name,
+                "fan_path": path,
+                "pwm_path": pwm,
+                "enable_path": enable,
+                "pwm_max": read_int(pwm + "_max") or 255,
+                "fan_max": read_int(path.replace("_input", "_max")),
+                "rpm": rpm,
+            })
+    return chans
+
+
+def load_labels():
+    labels = dict(DEFAULT_LABELS)
+    try:
+        with open(CONFIG_FILE) as f:
+            cfg = json.load(f)
+        for cid, c in (cfg.get("channels") or {}).items():
+            if isinstance(c, dict) and c.get("label"):
+                labels[cid] = c["label"]
+    except (OSError, ValueError):
+        pass
+    return labels
+
+
+class FanWidget(tk.Tk):
+    def __init__(self):
+        super().__init__(className="fan-hub-widget")
+        self.title("Fan Hub Widget")
+        self.overrideredirect(True)
+        self.configure(bg=LINE)
+        try:
+            self.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        self._set_window_icon()
+
+        self._drag_off = (0, 0)
+        self._moved = False
+        self.hidden = set()
+        self._rows = {}
+        self._labels = load_labels()
+
+        self.body = tk.Frame(self, bg=BG)
+        self.body.pack(fill="both", expand=True, padx=1, pady=1)
+
+        self._build()
+        self._restore_pos()
+        self._show_all()
+        self._tick()
+
+    # -- window helpers --
+    def _set_window_icon(self):
+        script_dir = os.path.dirname(os.path.realpath(__file__))
+        for path in (
+            "/usr/share/icons/hicolor/256x256/apps/fan-hub.png",
+            os.path.join(script_dir, "icons", "fan-hub.png"),
+        ):
+            if os.path.exists(path):
+                try:
+                    self._icon_img = tk.PhotoImage(file=path)
+                    self.iconphoto(True, self._icon_img)
+                    return
+                except tk.TclError:
+                    continue
+
+    def _restore_pos(self):
+        self.update_idletasks()
+        w, h = WIDTH, max(60, self.body.winfo_reqheight())
+        pos = None
+        try:
+            with open(POS_FILE) as f:
+                p = json.load(f)
+            pos = (int(p["x"]), int(p["y"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if pos is None:
+            pos = (self.winfo_screenwidth() - w - 24, 24)
+        # keep it on-screen
+        x = max(0, min(pos[0], self.winfo_screenwidth() - w))
+        y = max(0, min(pos[1], self.winfo_screenheight() - max(h, 60)))
+        self.geometry(f"{w}x{h}+{x}+{y}")
+
+    def _save_pos(self):
+        try:
+            os.makedirs(os.path.dirname(POS_FILE), exist_ok=True)
+            with open(POS_FILE, "w") as f:
+                json.dump({"x": self.winfo_x(), "y": self.winfo_y()}, f)
+        except OSError:
+            pass
+
+    # -- drag --
+    def _press(self, e):
+        self._drag_off = (e.x_root - self.winfo_x(), e.y_root - self.winfo_y())
+        self._moved = False
+
+    def _drag(self, e):
+        x = e.x_root - self._drag_off[0]
+        y = e.y_root - self._drag_off[1]
+        self.geometry(f"+{x}+{y}")
+        self._moved = True
+
+    def _release(self, e):
+        if self._moved:
+            self._save_pos()
+
+    # -- menu --
+    def _popup(self, e):
+        m = tk.Menu(self, tearoff=0, bg=CARD, fg=FG,
+                    activebackground="#333844", activeforeground=FG)
+        m.add_command(label="Edit…", command=self._open_main)
+        m.add_separator()
+        m.add_command(label="Quit widget", command=self.destroy)
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
+
+    def _open_main(self):
+        try:
+            subprocess.Popen(["fan-hub-gui"], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+
+    # -- build --
+    def _build(self):
+        # header
+        head = tk.Frame(self.body, bg=BG)
+        head.pack(fill="x", padx=10, pady=(7, 2))
+        title = tk.Label(head, text="FAN HUB", bg=BG, fg=DIM,
+                         font=("Sans", 8, "bold"))
+        title.pack(side="left")
+        edit_btn = tk.Button(head, text="✎ Edit", command=self._open_main,
+                             bg=CARD, fg="#4da6ff", activebackground="#333844",
+                             activeforeground="#7dbbff", relief="flat", bd=0,
+                             font=("Sans", 8, "bold"), padx=8, pady=1,
+                             cursor="hand2", highlightthickness=0)
+        edit_btn.pack(side="right")
+        for w in (head, title, self.body):
+            w.bind("<Button-1>", self._press)
+            w.bind("<B1-Motion>", self._drag)
+            w.bind("<ButtonRelease-1>", self._release)
+            w.bind("<Button-3>", self._popup)
+
+        self.rows_frame = tk.Frame(self.body, bg=BG)
+        self.rows_frame.pack(fill="x", padx=10, pady=(0, 8))
+
+    def _show_all(self):
+        for w in self.rows_frame.winfo_children():
+            w.destroy()
+        self._rows.clear()
+        self.hidden.clear()
+        chans = discover()
+        for i, ch in enumerate(chans):
+            self._make_row(i, ch)
+
+    def _make_row(self, i, ch):
+        cid = ch["id"]
+        color = CHANNEL_COLORS[i % len(CHANNEL_COLORS)]
+        row = tk.Frame(self.rows_frame, bg=BG)
+        row.pack(fill="x", pady=(3, 0))
+        label = self._labels.get(cid, ch["name"])
+
+        name = tk.Label(row, text=label, bg=BG, fg=self._color_for(i),
+                        font=("Sans", 9, "bold"), anchor="w", width=7)
+        name.pack(side="left")
+        rpm = tk.Label(row, text="— RPM", bg=BG, fg=FG,
+                       font=("Sans", 10, "bold"), anchor="e")
+        rpm.pack(side="right")
+
+        bar_bg = tk.Canvas(row, width=64, height=6, bg="#252831",
+                           highlightthickness=0, bd=0)
+        bar_bg.pack(side="right", padx=(0, 6))
+        fill = bar_bg.create_rectangle(0, 0, 0, 6, fill=color, outline="")
+
+        self._rows[cid] = {
+            "row": row, "name": name, "rpm": rpm,
+            "bar": bar_bg, "fill": fill, "color": color,
+        }
+        for w in (row, name, rpm, bar_bg):
+            w.bind("<Button-1>", self._press)
+            w.bind("<B1-Motion>", self._drag)
+            w.bind("<ButtonRelease-1>", self._release)
+            w.bind("<Button-3>", self._popup)
+            w.bind("<Double-Button-1>", lambda e: self._open_main())
+
+    @staticmethod
+    def _color_for(i):
+        return CHANNEL_COLORS[i % len(CHANNEL_COLORS)]
+
+    # -- live update --
+    def _tick(self):
+        chans = {c["id"]: c for c in discover()}
+        # re-create rows if hardware appeared/disappeared
+        if set(chans) != set(self._rows) and self.hidden == set():
+            self._labels = load_labels()
+            self._show_all()
+        for i, (cid, r) in enumerate(self._rows.items()):
+            ch = chans.get(cid)
+            if not ch:
+                r["rpm"].configure(text="— RPM")
+                r["bar"].coords(r["fill"], 0, 0, 0, 6)
+                continue
+            rpm = ch["rpm"]
+            r["rpm"].configure(text=f"{rpm} RPM")
+            pwm = read_int(ch["pwm_path"])
+            duty = 0.0
+            if pwm is not None:
+                duty = max(0.0, min(1.0, pwm / float(ch["pwm_max"])))
+            elif rpm and ch.get("fan_max"):
+                duty = max(0.0, min(1.0, rpm / float(ch["fan_max"])))
+            r["bar"].coords(r["fill"], 0, 0, int(64 * duty), 6)
+        self.after(1000, self._tick)
+
+
+def main():
+    app = FanWidget()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    main()

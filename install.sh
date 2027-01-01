@@ -51,10 +51,12 @@ rm -f /etc/systemd/system/fan-rgb-sync.service \
       /usr/share/icons/hicolor/256x256/apps/fan-rgb-sync.png 2>/dev/null || true
 
 # --- install new -----------------------------------------------------
-echo "=> installing /usr/local/bin/fan-hub.py and /usr/local/bin/fan-hub-gui.py"
+echo "=> installing fan-hub, fan-hub-gui and fan-hub-widget to /usr/local/bin"
 install -Dm755 fan-hub.py /usr/local/bin/fan-hub.py
 install -Dm755 fan-hub-gui.py /usr/local/bin/fan-hub-gui.py
+install -Dm755 fan-hub-widget.py /usr/local/bin/fan-hub-widget.py
 ln -sf fan-hub-gui.py /usr/local/bin/fan-hub-gui
+ln -sf fan-hub-widget.py /usr/local/bin/fan-hub-widget
 
 echo "=> installing systemd unit"
 sed "s|@CONFIG_FILE@|${CONFIG_FILE}|g" fan-hub.service \
@@ -62,6 +64,7 @@ sed "s|@CONFIG_FILE@|${CONFIG_FILE}|g" fan-hub.service \
 
 echo "=> installing desktop entry and icons"
 install -Dm644 fan-hub-gui.desktop /usr/share/applications/fan-hub-gui.desktop
+install -Dm644 fan-hub-widget.desktop /usr/share/applications/fan-hub-widget.desktop
 install -Dm644 icons/fan-hub.svg /usr/share/icons/hicolor/scalable/apps/fan-hub.svg
 install -Dm644 icons/fan-hub.png /usr/share/icons/hicolor/256x256/apps/fan-hub.png
 gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
@@ -110,3 +113,4 @@ echo
 echo "Installed and started."
 echo "  Logs:  journalctl -u fan-hub -f"
 echo "  GUI:   fan-hub-gui    (or launch 'Fan Hub' from your app launcher)"
+echo "  Widget: fan-hub-widget (or 'Fan Hub Widget'; display-only with an Edit button)"
