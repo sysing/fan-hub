@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Install fan-rgb-sync (daemon + GUI) as a systemd service. Run as root:
+# Install Fan Hub (daemon + GUI). Run as root:
 #   sudo ./install.sh
+# Upgrades from the old fan-rgb-sync install if present.
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then
@@ -8,7 +9,6 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 
-# Dependencies
 command -v openrgb >/dev/null || {
     echo "error: openrgb not found. Install it first (e.g. sudo pacman -S openrgb)" >&2
     exit 1
@@ -21,10 +21,12 @@ command -v python3 >/dev/null || {
 # Config lives in the invoking user's home so the GUI can edit it without root.
 TARGET_USER="${SUDO_USER:-$USER}"
 if [[ "$TARGET_USER" == "root" ]]; then
-    CONFIG_FILE="/etc/fan-rgb-sync/config.json"
+    CONFIG_FILE="/etc/fan-hub/config.json"
+    OLD_CONFIG=""
 else
     TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
-    CONFIG_FILE="${TARGET_HOME}/.config/fan-rgb-sync/config.json"
+    CONFIG_FILE="${TARGET_HOME}/.config/fan-hub/config.json"
+    OLD_CONFIG="${TARGET_HOME}/.config/fan-rgb-sync/config.json"
 fi
 echo "=> config file: $CONFIG_FILE"
 
@@ -36,52 +38,68 @@ if command -v steamos-readonly >/dev/null && [[ "$(steamos-readonly status 2>/de
     RESTORE_READONLY=1
 fi
 
-echo "=> installing /usr/local/bin/fan-rgb-sync.py and /usr/local/bin/fan-rgb-sync-gui.py"
-install -Dm755 fan-rgb-sync.py /usr/local/bin/fan-rgb-sync.py
-install -Dm755 fan-rgb-sync-gui.py /usr/local/bin/fan-rgb-sync-gui.py
-ln -sf fan-rgb-sync-gui.py /usr/local/bin/fan-rgb-sync-gui
+# --- remove legacy fan-rgb-sync install (if any) ---------------------
+if systemctl list-unit-files 2>/dev/null | grep -q '^fan-rgb-sync\.service'; then
+    echo "=> removing legacy fan-rgb-sync service"
+    systemctl disable --now fan-rgb-sync.service >/dev/null 2>&1 || true
+fi
+rm -f /etc/systemd/system/fan-rgb-sync.service \
+      /usr/local/bin/fan-rgb-sync.py /usr/local/bin/fan-rgb-sync-gui.py \
+      /usr/local/bin/fan-rgb-sync-gui \
+      /usr/share/applications/fan-rgb-sync-gui.desktop \
+      /usr/share/icons/hicolor/scalable/apps/fan-rgb-sync.svg \
+      /usr/share/icons/hicolor/256x256/apps/fan-rgb-sync.png 2>/dev/null || true
+
+# --- install new -----------------------------------------------------
+echo "=> installing /usr/local/bin/fan-hub.py and /usr/local/bin/fan-hub-gui.py"
+install -Dm755 fan-hub.py /usr/local/bin/fan-hub.py
+install -Dm755 fan-hub-gui.py /usr/local/bin/fan-hub-gui.py
+ln -sf fan-hub-gui.py /usr/local/bin/fan-hub-gui
 
 echo "=> installing systemd unit"
-sed "s|@CONFIG_FILE@|${CONFIG_FILE}|g" fan-rgb-sync.service \
-    | install -Dm644 /dev/stdin /etc/systemd/system/fan-rgb-sync.service
+sed "s|@CONFIG_FILE@|${CONFIG_FILE}|g" fan-hub.service \
+    | install -Dm644 /dev/stdin /etc/systemd/system/fan-hub.service
 
 echo "=> installing desktop entry and icons"
-install -Dm644 fan-rgb-sync-gui.desktop /usr/share/applications/fan-rgb-sync-gui.desktop
-install -Dm644 icons/fan-rgb-sync.svg /usr/share/icons/hicolor/scalable/apps/fan-rgb-sync.svg
-install -Dm644 icons/fan-rgb-sync.png /usr/share/icons/hicolor/256x256/apps/fan-rgb-sync.png
+install -Dm644 fan-hub-gui.desktop /usr/share/applications/fan-hub-gui.desktop
+install -Dm644 icons/fan-hub.svg /usr/share/icons/hicolor/scalable/apps/fan-hub.svg
+install -Dm644 icons/fan-hub.png /usr/share/icons/hicolor/256x256/apps/fan-hub.png
 gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 
 if [[ ! -f "$CONFIG_FILE" ]]; then
     echo "=> creating default config"
-    install -d -m755 "$(dirname "$CONFIG_FILE")"
-    python3 - "$CONFIG_FILE" <<'PY'
+    /usr/local/bin/fan-hub.py --init-config "$CONFIG_FILE"
+    if [[ -n "$OLD_CONFIG" && -f "$OLD_CONFIG" ]]; then
+        echo "=> migrating settings from legacy fan-rgb-sync config"
+        python3 - "$CONFIG_FILE" "$OLD_CONFIG" <<'PY'
 import json, sys
-cfg = {
-    "enabled": True,
-    "base_color": "#FF6600",
-    "min_percent": 10,
-    "max_percent": 100,
-    "min_rpm": 0,
-    "max_rpm": 3300,
-    "override": False,
-    "override_color": "#FFFFFF",
-    "mode": "Static",
-    "update_period": 1.0,
-    "min_change": 2,
-}
-with open(sys.argv[1], "w") as f:
+new_path, old_path = sys.argv[1], sys.argv[2]
+with open(new_path) as f:
+    cfg = json.load(f)
+try:
+    with open(old_path) as f:
+        old = json.load(f)
+except (OSError, ValueError):
+    old = {}
+if isinstance(old, dict):
+    rgb = cfg["rgb"]
+    for key, value in old.items():
+        if key in rgb and key not in ("rpm_source",):
+            rgb[key] = value
+with open(new_path, "w") as f:
     json.dump(cfg, f, indent=2)
+print("migrated:", {k: cfg["rgb"][k] for k in ("base_color", "min_percent", "max_percent") if k in cfg["rgb"]})
 PY
+    fi
     if [[ "$TARGET_USER" != "root" ]]; then
-        chown "$TARGET_USER":"$TARGET_USER" "$CONFIG_FILE"
-        chown "$TARGET_USER":"$TARGET_USER" "$(dirname "$CONFIG_FILE")"
+        chown -R "$TARGET_USER":"$TARGET_USER" "$(dirname "$CONFIG_FILE")"
     fi
 fi
 
 systemctl daemon-reload
-systemctl enable --now fan-rgb-sync.service
-systemctl restart fan-rgb-sync.service
+systemctl enable --now fan-hub.service
+systemctl restart fan-hub.service
 
 if [[ "$RESTORE_READONLY" == "1" ]]; then
     echo "=> re-locking SteamOS read-only rootfs"
@@ -89,7 +107,6 @@ if [[ "$RESTORE_READONLY" == "1" ]]; then
 fi
 
 echo
-echo "Installed and started. Check logs with:"
-echo "  journalctl -u fan-rgb-sync -f"
-echo "Launch the GUI with:"
-echo "  fan-rgb-sync-gui    (or find 'Nitro RGB Fan Sync' in your app launcher)"
+echo "Installed and started."
+echo "  Logs:  journalctl -u fan-hub -f"
+echo "  GUI:   fan-hub-gui    (or launch 'Fan Hub' from your app launcher)"

@@ -1,0 +1,15 @@
+[Unit]
+Description=Fan Hub — CPU/case/GPU fan control + fan-linked GPU RGB (OpenRGB)
+After=multi-user.target
+Wants=multi-user.target
+
+[Service]
+Type=simple
+Environment=FAN_HUB_CONFIG=@CONFIG_FILE@
+ExecStart=/usr/bin/python3 /usr/local/bin/fan-hub.py
+Restart=on-failure
+RestartSec=5
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

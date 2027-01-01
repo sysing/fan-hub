@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Nitro RGB Fan Sync
-Comment=Scale GPU RGB brightness with GPU fan RPM
-Exec=fan-rgb-sync-gui
-Icon=fan-rgb-sync
-StartupWMClass=fan-rgb-sync-gui
-Terminal=false
-Categories=Settings;HardwareSettings;

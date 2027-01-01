@@ -1,19 +1,24 @@
-# fan-rgb-sync
+# Fan Hub
 
-Scale the RGB brightness of a **Sapphire Nitro+ Radeon RX 6700 XT** (Nitro Glow V3)
-with the GPU fan RPM, via [OpenRGB](https://openrgb.org/) on Linux.
+All-in-one fan controller for Linux: **CPU cooler, case fans and GPU fan** in
+one daemon + GUI, plus **fan-linked RGB brightness** for Sapphire Nitro+ AMD
+cards via [OpenRGB](https://openrgb.org/).
 
-The LEDs sit at a dim minimum when the card is cool and idle, and brighten
-linearly up to full intensity as the fan approaches its maximum RPM.
+- Per-channel mode: **Auto** (BIOS/firmware), **Curve** (temperature → PWM),
+  or **Manual** (%)
+- Live monitoring: RPM, PWM %, temperatures (CPU Tctl, GPU edge/junction,
+  NVMe, motherboard sensors)
+- RGB brightness scales with any chosen fan's RPM (default: GPU fan)
+- Config is plain JSON, hot-reloaded; the GUI edits it live without root
 
 ## Requirements
 
-- Linux with the `amdgpu` driver exposing hwmon fan data
-  (`/sys/class/hwmon/hwmonN/fan1_input`)
-- [OpenRGB](https://openrgb.org/) with the Sapphire Nitro Glow V3 controller
-  supported (i2c access to the card, typically at `0x28` on the AMDGPU OEM bus)
-- `python3` (stdlib only)
-- root for the service (OpenRGB needs raw i2c access)
+- Linux with hwmon `pwmN` / `fanN_input` / `tempN_input` nodes
+  (motherboard Super-I/O like `nct6792`, `amdgpu`, `k10temp`, `nvme`)
+- `python3` (stdlib + tkinter for the GUI)
+- [OpenRGB](https://openrgb.org/) for the RGB part (Sapphire Nitro Glow V3
+  controller, i2c at `0x28` on the AMDGPU OEM bus)
+- root for the service (hwmon PWM files and raw i2c need root)
 
 On Arch / SteamOS:
 
@@ -28,93 +33,127 @@ git clone <this repo> && cd fan-rgb-sync
 sudo ./install.sh
 ```
 
-`install.sh` copies the script to `/usr/local/bin`, installs the systemd unit,
-enables it, and temporarily unlocks the read-only rootfs on SteamOS if needed.
+The installer:
+
+- removes an older `fan-rgb-sync` install if present (including its config)
+- installs `/usr/local/bin/fan-hub.py` (daemon) and
+  `/usr/local/bin/fan-hub-gui.py` (GUI) plus the `fan-hub-gui` command
+- installs `fan-hub.service`, the **Fan Hub** desktop entry and the icon
+- creates `~/.config/fan-hub/config.json` (migrating settings from
+  `~/.config/fan-rgb-sync/config.json` if it exists)
+- unlocks SteamOS's read-only rootfs during installation and re-locks it after
 
 Check it:
 
 ```bash
-journalctl -u fan-rgb-sync -f
+journalctl -u fan-hub -f
+fan-hub-gui
 ```
 
 Stop / remove:
 
 ```bash
-sudo systemctl disable --now fan-rgb-sync
-sudo rm /usr/local/bin/fan-rgb-sync.py /etc/systemd/system/fan-rgb-sync.service
+sudo systemctl disable --now fan-hub
+sudo rm -f /usr/local/bin/fan-hub.py /usr/local/bin/fan-hub-gui.py \
+  /usr/local/bin/fan-hub-gui /etc/systemd/system/fan-hub.service \
+  /usr/share/applications/fan-hub-gui.desktop \
+  /usr/share/icons/hicolor/scalable/apps/fan-hub.svg \
+  /usr/share/icons/hicolor/256x256/apps/fan-hub.png
 sudo systemctl daemon-reload
 ```
 
 ## GUI
 
-Run `fan-rgb-sync-gui` (or launch **Nitro RGB Fan Sync** from your app
-launcher). It shows live fan RPM, brightness and colour, and lets you tune:
+`fan-hub-gui` (or **Fan Hub** in the app launcher) has two tabs:
 
-- master switch (fan-linked brightness on/off)
-- override: fixed colour instead of the RPM curve
-- base colour and override colour (colour pickers)
-- idle / max brightness and idle / max RPM
-- sample period and brightness step size
+**Fans** — one card per discovered controllable channel (e.g. CPU fan,
+Case fan, GPU fan) showing live RPM / PWM % / temperature and:
 
-Changes are written atomically to `~/.config/fan-rgb-sync/config.json`; the
-daemon notices the mtime change and reloads within one sample period — no
-root or service restart needed. Requires only Python's built-in `tkinter`.
+- `Auto (BIOS)` — leave the channel alone (restores the original PWM mode)
+- `Curve` — pick a temperature source and set *Start temp*, *Full temp*,
+  *Min speed*, *Max speed*; speed is linear between the two temps
+- `Manual` — fixed speed % (with a safety floor)
 
-## Resource usage
+**RGB** — the fan-linked RGB brightness:
 
-Measured at 1700–1900 RPM with the fan actively changing (worst case for the
-deadband): **~0.6% of one CPU core** and **~36 MB RAM** total —
-~13 MB for the Python daemon and ~23 MB for the `openrgb --server` process.
-At steady idle the colour quantisation means updates only happen when
-brightness crosses a 4% step, so most 2-second samples send nothing at all.
+- master switch + fixed-colour override
+- base and override colour pickers
+- idle/max brightness, idle/max RPM, brightness step
+- RPM source selector (GPU fan, CPU fan, case fan)
+- sample period
+
+Changes are written atomically to `~/.config/fan-hub/config.json`; the daemon
+reloads on mtime change within one sample period. `Reload from disk` refreshes
+the window from the file, `Defaults` resets to built-in defaults.
+
+## Config
+
+```json
+{
+  "poll_interval": 2.0,
+  "rgb": {
+    "enabled": true,
+    "base_color": "#FF6600",
+    "min_percent": 10,
+    "max_percent": 100,
+    "min_rpm": 0,
+    "max_rpm": 3300,
+    "override": false,
+    "override_color": "#FFFFFF",
+    "mode": "Static",
+    "min_change": 4,
+    "rpm_source": "amdgpu:pwm1"
+  },
+  "channels": {
+    "nct6792:pwm1": {
+      "label": "CPU fan", "mode": "auto",
+      "manual_percent": 50.0, "min_percent": 25.0,
+      "curve": {
+        "temp": "k10temp:temp1",
+        "min_temp": 45.0, "max_temp": 80.0,
+        "min_percent": 30.0, "max_percent": 100.0
+      }
+    }
+  }
+}
+```
+
+Channel ids are `<hwmon-name>:pwm<N>` (e.g. `nct6792:pwm1`,
+`nct6792:pwm2`, `amdgpu:pwm1`); temperature ids are
+`<hwmon-name>:temp<N>` (e.g. `k10temp:temp1` = CPU Tctl,
+`amdgpu:temp1` = GPU edge, `nvme:temp1` = NVMe composite).
 
 ## How it works
 
-1. Reads the GPU fan speed from the `amdgpu` hwmon node once per second.
-2. Maps RPM to a brightness percentage:
-   `pct = MIN_PERCENT + (MAX_PERCENT - MIN_PERCENT) * rpm / fan1_max`.
-3. Multiplies the base colour's RGB channels by that percentage (so hue stays the
-   same, only brightness changes) and sends the result to OpenRGB.
-4. A single `openrgb --server` is kept alive by the daemon, so updates cost one
-   localhost client round-trip (~1 s) instead of a full i2c re-detection (~5 s).
-5. Updates are only sent when brightness changes by at least `MIN_CHANGE`
-   percentage points, to avoid hammering the i2c bus.
+1. `discover()` scans `/sys/class/hwmon/hwmon*` for every `fanN_input` that
+   has a matching `pwmN`/`pwmN_enable` (skipping unused motherboard headers
+   that report 0 RPM; GPU fan always included) and every valid `tempN_input`.
+2. Every `poll_interval` seconds the daemon reads the sensors, computes each
+   channel's target speed and writes `pwmN_enable=1` + `pwmN=<0-255>` only
+   when the value actually changes.
+3. RGB: the selected fan's RPM is mapped to a brightness percentage
+   (`min_percent + (max_percent-min_percent) × rpm/max_rpm`), quantised to
+   `min_change` steps, and the base colour's RGB channels are scaled by that
+   percentage. The resulting colour is sent to OpenRGB via a persistent
+   `openrgb --server` + `openrgb --client localhost:6742` (~1 s per update)
+   instead of a ~5 s full re-detection.
+4. Brightness updates are only sent when the quantised colour changes.
 
-## Tuning
+## Safety
 
-Edit the constants at the top of `fan-rgb-sync.py`, then
-`sudo systemctl restart fan-rgb-sync`:
+- Manual/curve speeds are clamped to `max(20%, channel.min_percent)`.
+- Before taking over a channel, the daemon saves its original `pwmN_enable`
+  to `/run/fan-hub/originals.json`. It is written back when the channel is
+  switched to **Auto**, when the daemon stops cleanly, and — via that state
+  file — after unclean restarts.
+- On boot the BIOS/firmware configures the fans; Fan Hub only changes the
+  channels whose config mode is `curve`/`manual`.
+- If a curve's temperature source disappears, the channel is left untouched
+  and a warning is logged (rate-limited).
 
-| Constant        | Default        | Meaning                                  |
-|-----------------|----------------|------------------------------------------|
-| `MIN_PERCENT`   | `10`           | Brightness at 0 RPM / idle               |
-| `MAX_PERCENT`   | `100`          | Brightness at `fan1_max`                 |
-| `BASE_COLOR`    | `(0xFF,0x66,0x00)` | Base RGB colour (orange)             |
-| `DEVICE_MATCH`  | `"Nitro"`      | OpenRGB device-name substring            |
-| `MODE`          | `"Static"`     | OpenRGB mode to use                      |
-| `update_period` | `2.0`          | Seconds between fan samples              |
-| `min_change`    | `4`            | Brightness step size (%) — quantises the curve, so fan jitter does not cause constant updates |
+## Resource usage
 
-Example mapping at `fan1_max = 3300`:
-
-| RPM  | Brightness | Color     |
-|------|-----------|-----------|
-| 0    | 10%       | `#1A0A00` |
-| 750  | 30%       | `#4E1F00` |
-| 1500 | 51%       | `#823400` |
-| 2500 | 78%       | `#C75000` |
-| 3300 | 100%      | `#FF6600` |
-
-## Notes and caveats
-
-- The script assumes the OpenRGB device list contains a device whose name
-  contains `Nitro` (the GPU is index 1 in a typical single-GPU setup). Check with:
-  `sudo openrgb --list-devices`.
-- Brightness is done by scaling the RGB values, not OpenRGB's `--brightness`
-  option, so it works even if the controller does not implement brightness.
-- `fan1_max` is read at startup; RPM above that value is clamped to 100%.
-- If the fan reports 0 RPM (zero-RPM mode), the LEDs go to `MIN_PERCENT`.
-- A successful `openrgb -d <dev> -m Static -c RRGGBB` is the only feedback;
-  the daemon cannot verify the LEDs actually changed.
-- The 5 seconds of `update failed, retrying` right after startup are normal:
-  the SDK server is still probing devices.
+- Daemon: ~13 MB RAM, few % CPU-bursts only when applying a change
+- OpenRGB server (only spawned when RGB is enabled): ~23 MB RAM, ~0.4% CPU
+- At steady idle the quantised RGB curve means almost no RGB updates;
+  fan PWM writes only happen when a channel target actually changes

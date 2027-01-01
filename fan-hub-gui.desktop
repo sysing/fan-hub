@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Fan Hub
+Comment=Control CPU, case and GPU fans + fan-linked RGB brightness
+Exec=fan-hub-gui
+Icon=fan-hub
+StartupWMClass=fan-hub-gui
+Terminal=false
+Categories=Settings;HardwareSettings;
