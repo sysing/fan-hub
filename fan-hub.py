@@ -334,6 +334,9 @@ class OpenRGBServer:
         return True
 
 def apply_rgb(color, mode):
+    # brightness 0% -> use the controller's dedicated Off mode
+    if color == "000000" and mode not in ("", None):
+        mode = "Off"
     r = subprocess.run(
         ["openrgb", "--client", SERVER_ADDR,
          "-d", DEVICE_MATCH, "-m", mode, "-c", color],

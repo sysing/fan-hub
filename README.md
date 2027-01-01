@@ -80,7 +80,9 @@ Case fan, GPU fan) showing live RPM / PWM % / temperature and:
 - master switch: **Sync RGB brightness to fan RPM**
   - ON: brightness follows the RPM curve (*Idle/Max brightness*, *Idle/Max RPM*, RPM source)
   - OFF: brightness uses the **Fixed brightness** slider instead
-- fixed-colour override toggle
+- fixed-colour override toggle (takes priority over all brightness settings
+  and shows the override colour at 100%)
+- 0% brightness switches the controller to its **Off** mode
 - base and override colour pickers
 - brightness step, sample period
 
