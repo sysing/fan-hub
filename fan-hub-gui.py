@@ -104,9 +104,9 @@ def read_int(path):
         return None
 
 
-def discover():
+def discover(root="/sys/class/hwmon"):
     chans, temps = {}, {}
-    for h in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+    for h in sorted(glob.glob(os.path.join(root, "hwmon*"))):
         name = read_str(os.path.join(h, "name"))
         if not name:
             continue

@@ -101,6 +101,20 @@ duty bar:
   it does not control fans itself, it only reads sysfs
 - right-click → *Quit widget*
 
+## Tests
+
+Stdlib `unittest` suite (no extra packages; fake `/sys/class/hwmon` fixtures,
+plus Tk GUI tests that skip when no `$DISPLAY`):
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Covers: hardware discovery, config validation/clamping, RGB curve/fixed/
+override math, 0% → Off mode, fan control (manual/curve/auto, 20% safety
+floor, original `pwmN_enable` persistence and restore across restarts),
+OpenRGB server reuse, and GUI preview parity with the daemon.
+
 ## Config
 
 ```json

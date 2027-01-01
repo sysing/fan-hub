@@ -116,10 +116,10 @@ def parse_hex(color, fallback="#FFFFFF"):
 
 
 # ---- hardware discovery ----------------------------------------------
-def discover():
-    """Return (channels, temps) discovered from /sys/class/hwmon."""
+def discover(root="/sys/class/hwmon"):
+    """Return (channels, temps) discovered under *root*."""
     chans, temps = {}, {}
-    for h in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+    for h in sorted(glob.glob(os.path.join(root, "hwmon*"))):
         name = read_str(os.path.join(h, "name"))
         if not name:
             continue
