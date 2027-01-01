@@ -8,7 +8,8 @@ cards via [OpenRGB](https://openrgb.org/).
   or **Manual** (%)
 - Live monitoring: RPM, PWM %, temperatures (CPU Tctl, GPU edge/junction,
   NVMe, motherboard sensors)
-- RGB brightness scales with any chosen fan's RPM (default: GPU fan)
+- RGB brightness scales with any chosen fan's RPM (default: GPU fan), or a
+  fixed brightness level when sync is off
 - Config is plain JSON, hot-reloaded; the GUI edits it live without root
 
 ## Requirements
@@ -76,11 +77,12 @@ Case fan, GPU fan) showing live RPM / PWM % / temperature and:
 
 **RGB** — the fan-linked RGB brightness:
 
-- master switch + fixed-colour override
+- master switch: **Sync RGB brightness to fan RPM**
+  - ON: brightness follows the RPM curve (*Idle/Max brightness*, *Idle/Max RPM*, RPM source)
+  - OFF: brightness uses the **Fixed brightness** slider instead
+- fixed-colour override toggle
 - base and override colour pickers
-- idle/max brightness, idle/max RPM, brightness step
-- RPM source selector (GPU fan, CPU fan, case fan)
-- sample period
+- brightness step, sample period
 
 Changes are written atomically to `~/.config/fan-hub/config.json`; the daemon
 reloads on mtime change within one sample period. `Reload from disk` refreshes
@@ -107,6 +109,7 @@ duty bar:
     "base_color": "#FF6600",
     "min_percent": 10,
     "max_percent": 100,
+    "fixed_percent": 100,
     "min_rpm": 0,
     "max_rpm": 3300,
     "override": false,

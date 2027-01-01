@@ -71,6 +71,7 @@ DEFAULT_RGB = {
     "base_color": "#FF6600",
     "min_percent": 10,
     "max_percent": 100,
+    "fixed_percent": 100.0,
     "min_rpm": 0,
     "max_rpm": 3300,
     "override": False,
@@ -160,6 +161,11 @@ def rgb_to_hex(rgb):
 def compute_rgb_target(rgb, rpm):
     if rgb.get("override"):
         return 100.0, rgb.get("override_color", "#FFFFFF")
+    if not rgb.get("enabled", True):
+        pct = max(0.0, min(100.0, float(rgb.get("fixed_percent", 100.0))))
+        r, g, b = parse_hex_safe(rgb.get("base_color", "#FF6600"))
+        s = pct / 100.0
+        return pct, rgb_to_hex((r * s, g * s, b * s))
     min_p, max_p = float(rgb["min_percent"]), float(rgb["max_percent"])
     lo, hi = float(rgb["min_rpm"]), float(rgb["max_rpm"])
     if hi <= lo:
@@ -479,7 +485,8 @@ class FanHubGui(tk.Tk):
                           ("max_percent", "rgb_max_percent"),
                           ("min_rpm", "rgb_min_rpm"),
                           ("max_rpm", "rgb_max_rpm"),
-                          ("min_change", "rgb_min_change")):
+                          ("min_change", "rgb_min_change"),
+                          ("fixed_percent", "rgb_fixed_percent")):
                 rgb[k] = float(self.vars[vk].get())
             rgb["rpm_source"] = self._disp_to_chan.get(
                 self.vars["rpm_source_disp"].get(), rgb.get("rpm_source", "amdgpu:pwm1"))
@@ -774,7 +781,7 @@ class FanHubGui(tk.Tk):
         self.var_rgb_enabled = tk.BooleanVar(value=bool(rgb.get("enabled", True)))
         self.var_rgb_override = tk.BooleanVar(value=bool(rgb.get("override", False)))
         Toggle(tcard, "Sync RGB brightness to fan RPM", self.var_rgb_enabled,
-               command=self._schedule_save).pack(fill="x", padx=14, pady=(10, 6))
+               command=self._on_sync_toggle).pack(fill="x", padx=14, pady=(10, 6))
         Toggle(tcard, "Override — fixed colour", self.var_rgb_override,
                command=self._schedule_save).pack(fill="x", padx=14, pady=(0, 10))
 
@@ -788,30 +795,40 @@ class FanHubGui(tk.Tk):
                                        rgb.get("override_color", "#FFFFFF"),
                                        self._pick_override, top_pad=0)
 
-        # curve card
+        # curve card (synced mode)
         cur = tk.Frame(self.tab_rgb, bg=CARD, highlightthickness=1,
                        highlightbackground=LINE)
         cur.pack(fill="x", pady=(0, 10))
         cur.columnconfigure(0, weight=1, uniform="r")
         cur.columnconfigure(1, weight=1, uniform="r")
+        cur.columnconfigure(2, weight=1, uniform="r")
+        self.curve_frame = cur
         v1 = tk.DoubleVar(value=float(rgb.get("min_percent", 10)))
         v2 = tk.DoubleVar(value=float(rgb.get("max_percent", 100)))
         v3 = tk.DoubleVar(value=float(rgb.get("min_rpm", 0)))
         v4 = tk.DoubleVar(value=float(rgb.get("max_rpm", 3300)))
         self.vars.update({"rgb_min_percent": v1, "rgb_max_percent": v2,
                           "rgb_min_rpm": v3, "rgb_max_rpm": v4})
-        Slider(cur, "Idle brightness", v1, 0, 100, 1, "%", accent=ACCENT,
-               on_change=self._schedule_save).grid(
-            row=0, column=0, sticky="ew", padx=(14, 10), pady=(12, 8))
-        Slider(cur, "Max brightness", v2, 0, 100, 1, "%", accent=ACCENT,
-               on_change=self._schedule_save).grid(
-            row=0, column=1, sticky="ew", padx=(10, 14), pady=(12, 8))
-        Slider(cur, "Idle RPM", v3, 0, 6000, 1, "", accent=ACCENT,
-               on_change=self._schedule_save).grid(
-            row=1, column=0, sticky="ew", padx=(14, 10), pady=(0, 12))
-        Slider(cur, "Max RPM", v4, 500, 6000, 1, "", accent=ACCENT,
-               on_change=self._schedule_save).grid(
-            row=1, column=1, sticky="ew", padx=(10, 14), pady=(0, 12))
+        self.sync_widgets = []
+        for txt, var, lo, hi, unit, row_, col_, pad in (
+            ("Idle brightness", v1, 0, 100, "%", 0, 0, (14, 10)),
+            ("Max brightness", v2, 0, 100, "%", 0, 1, (10, 14)),
+            ("Idle RPM", v3, 0, 6000, "", 1, 0, (14, 10)),
+            ("Max RPM", v4, 500, 6000, "", 1, 1, (10, 14)),
+        ):
+            sl = Slider(cur, txt, var, lo, hi, 1, unit, accent=ACCENT,
+                        on_change=self._schedule_save)
+            sl.grid(row=row_, column=col_, sticky="ew",
+                    padx=pad, pady=(12, 8) if row_ == 0 else (0, 12))
+            self.sync_widgets.append(sl)
+        # fixed brightness (used when sync is off) lives in the same card
+        vf = tk.DoubleVar(value=float(rgb.get("fixed_percent", 100.0)))
+        self.vars["rgb_fixed_percent"] = vf
+        self.fixed_slider = Slider(cur, "Fixed brightness (sync off)", vf, 0, 100,
+                                   1, "%", accent=ACCENT, on_change=self._schedule_save)
+        self.fixed_slider.grid(row=2, column=0, columnspan=2, sticky="ew",
+                               padx=(14, 10), pady=(0, 12))
+        cur.grid_rowconfigure(2, weight=0)
 
         # source + updates card
         upd = tk.Frame(self.tab_rgb, bg=CARD, highlightthickness=1,
@@ -820,6 +837,7 @@ class FanHubGui(tk.Tk):
         upd.columnconfigure(1, weight=1)
         srcrow = tk.Frame(upd, bg=CARD)
         srcrow.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=(12, 8))
+        self.srcrow = srcrow
         srcrow.columnconfigure(1, weight=1)
         tk.Label(srcrow, text="RPM source", bg=CARD, fg=DIM,
                  font=("Sans", 9)).grid(row=0, column=0, sticky="w")
@@ -857,6 +875,27 @@ class FanHubGui(tk.Tk):
         Slider(upd, "Brightness step", vc, 0, 20, 1, "%", accent=ACCENT,
                on_change=self._schedule_save).grid(
             row=1, column=1, sticky="ew", padx=(10, 14), pady=(0, 12))
+        self._apply_sync_visibility(save=False)
+
+    def _on_sync_toggle(self):
+        self._apply_sync_visibility(save=True)
+
+    def _apply_sync_visibility(self, save=True):
+        """Show RPM-curve controls when synced, Fixed brightness when not."""
+        synced = bool(self.var_rgb_enabled.get())
+        for w in self.sync_widgets:
+            if synced:
+                w.grid()
+            else:
+                w.grid_remove()
+        if synced:
+            self.fixed_slider.grid_remove()
+            self.srcrow.grid()
+        else:
+            self.fixed_slider.grid()
+            self.srcrow.grid_remove()
+        if save:
+            self._schedule_save()
 
     def _color_row(self, parent, text, color, command, top_pad=12):
         row = tk.Frame(parent, bg=CARD)
@@ -975,7 +1014,8 @@ class FanHubGui(tk.Tk):
             for k, vk in (("min_percent", "rgb_min_percent"),
                           ("max_percent", "rgb_max_percent"),
                           ("min_rpm", "rgb_min_rpm"),
-                          ("max_rpm", "rgb_max_rpm")):
+                          ("max_rpm", "rgb_max_rpm"),
+                          ("fixed_percent", "rgb_fixed_percent")):
                 preview[k] = float(self.vars[vk].get())
         except (KeyError, ValueError, tk.TclError):
             pass

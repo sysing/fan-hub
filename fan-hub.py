@@ -37,6 +37,7 @@ DEFAULT_RGB = {
     "base_color": "#FF6600",
     "min_percent": 10,
     "max_percent": 100,
+    "fixed_percent": 100.0,
     "min_rpm": 0,
     "max_rpm": 3300,
     "override": False,
@@ -208,6 +209,7 @@ def normalise_config(cfg):
         merged["poll_interval"] = DEFAULT_POLL
     rgb = merged["rgb"]
     for key, lo, hi in (("min_percent", 0, 100), ("max_percent", 0, 100),
+                        ("fixed_percent", 0, 100),
                         ("min_rpm", 0, 100000), ("max_rpm", 1, 100000),
                         ("min_change", 0, 100)):
         try:
@@ -270,6 +272,10 @@ def rgb_target(rgb, rpm):
     if rgb.get("override"):
         c = "".join(f"{v:02X}" for v in parse_hex(rgb["override_color"], "#FFFFFF"))
         return 100.0, c
+    if not rgb.get("enabled", True):
+        # sync off: apply a fixed brightness to the base colour
+        pct = max(0.0, min(100.0, float(rgb.get("fixed_percent", 100.0))))
+        return pct, scaled_color(rgb["base_color"], pct)
     pct = percent_for_rpm(rpm, rgb)
     step = float(rgb.get("min_change") or 0)
     if step > 0:
@@ -494,23 +500,25 @@ def main():
             if cid not in cfg["channels"] or cfg["channels"][cid].get("mode") == "auto":
                 controller.restore(cid, chans.get(cid), reason="config")
 
-        # GPU RGB brightness linked to a fan
+        # GPU RGB brightness (RPM-linked curve or fixed brightness)
         rgb = cfg["rgb"]
-        if rgb.get("enabled"):
-            source = rgb.get("rpm_source")
-            ch = chans.get(source)
-            if ch is None and chans:
-                ch = next(iter(chans.values()))
-            rpm = ch["rpm"] if ch else None
-            pct, color = rgb_target(rgb, rpm)
-            if color != last_color:
-                if server.ensure() and apply_rgb(color, rgb.get("mode", "Static")):
+        source = rgb.get("rpm_source")
+        ch = chans.get(source)
+        if ch is None and chans:
+            ch = next(iter(chans.values()))
+        rpm = ch["rpm"] if ch else None
+        pct, color = rgb_target(rgb, rpm)
+        if color != last_color:
+            if server.ensure() and apply_rgb(color, rgb.get("mode", "Static")):
+                if rgb.get("enabled", True):
                     log(f"rgb: fan {rpm} RPM -> {pct:.0f}% -> #{color}")
-                    last_color = color
                 else:
-                    log(f"warning: rgb update failed (#{color}), retrying")
-                    time.sleep(1.0)
-                    continue
+                    log(f"rgb: fixed {pct:.0f}% -> #{color}")
+                last_color = color
+            else:
+                log(f"warning: rgb update failed (#{color}), retrying")
+                time.sleep(1.0)
+                continue
 
         time.sleep(cfg["poll_interval"])
 
