@@ -45,8 +45,12 @@ echo "=> installing systemd unit"
 sed "s|@CONFIG_FILE@|${CONFIG_FILE}|g" fan-rgb-sync.service \
     | install -Dm644 /dev/stdin /etc/systemd/system/fan-rgb-sync.service
 
-echo "=> installing desktop entry"
+echo "=> installing desktop entry and icons"
 install -Dm644 fan-rgb-sync-gui.desktop /usr/share/applications/fan-rgb-sync-gui.desktop
+install -Dm644 icons/fan-rgb-sync.svg /usr/share/icons/hicolor/scalable/apps/fan-rgb-sync.svg
+install -Dm644 icons/fan-rgb-sync.png /usr/share/icons/hicolor/256x256/apps/fan-rgb-sync.png
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 
 if [[ ! -f "$CONFIG_FILE" ]]; then
     echo "=> creating default config"

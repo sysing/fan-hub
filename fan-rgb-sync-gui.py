@@ -89,6 +89,7 @@ class FanRgbGui(tk.Tk):
         self.title("Nitro RGB Fan Sync")
         self.resizable(False, False)
         self.configure(bg="#16181d")
+        self._set_window_icon()
 
         self.hwmon = find_amdgpu_hwmon()
         self.fan_path = os.path.join(self.hwmon, "fan1_input") if self.hwmon else None
@@ -106,6 +107,23 @@ class FanRgbGui(tk.Tk):
         self._load_into_widgets()
         self._save_job = None
         self._tick()
+
+    def _set_window_icon(self):
+        """Use the installed fan icon as the window/taskbar icon."""
+        script_dir = os.path.dirname(os.path.realpath(__file__))
+        candidates = [
+            "/usr/share/icons/hicolor/256x256/apps/fan-rgb-sync.png",
+            os.path.join(script_dir, "icons", "fan-rgb-sync.png"),
+            os.path.join(script_dir, "fan-rgb-sync.png"),
+        ]
+        for path in candidates:
+            if os.path.exists(path):
+                try:
+                    self._icon_img = tk.PhotoImage(file=path)
+                    self.iconphoto(True, self._icon_img)
+                    return
+                except tk.TclError:
+                    continue
 
     # -- style --
     def _setup_style(self):
