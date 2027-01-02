@@ -102,13 +102,56 @@ def temp_summary():
     return cpu, gpu
 
 
-def format_temps(cpu, gpu):
-    """Compact temperature line for the widget header."""
+def read_cpu_stat(path="/proc/stat"):
+    try:
+        with open(path) as f:
+            parts = f.readline().split()
+    except OSError:
+        return None
+    if not parts or parts[0] != "cpu":
+        return None
+    try:
+        vals = [int(x) for x in parts[1:]]
+    except ValueError:
+        return None
+    idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+    total = sum(vals[:8]) if len(vals) >= 8 else sum(vals)
+    return total, idle
+
+
+def cpu_usage_percent(prev, cur):
+    if not prev or not cur:
+        return None
+    dt = cur[0] - prev[0]
+    di = cur[1] - prev[1]
+    if dt <= 0:
+        return None
+    return max(0.0, min(100.0, 100.0 * (dt - di) / dt))
+
+
+def read_gpu_busy():
+    for path in sorted(glob.glob("/sys/class/drm/card*/device/gpu_busy_percent")):
+        try:
+            with open(path) as f:
+                return max(0, min(100, int(f.read().strip())))
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def format_temps(cpu, gpu, cpu_use=None, gpu_use=None):
+    """Compact temperature + utilisation line for the widget header."""
     parts = []
     if cpu is not None:
-        parts.append(f"CPU {cpu:.0f}°C")
+        s = f"CPU {cpu:.0f}°C"
+        if cpu_use is not None:
+            s += f" {cpu_use:.0f}%"
+        parts.append(s)
     if gpu is not None:
-        parts.append(f"GPU {gpu:.0f}°C")
+        s = f"GPU {gpu:.0f}°C"
+        if gpu_use is not None:
+            s += f" {gpu_use}%"
+        parts.append(s)
     return "   ".join(parts)
 
 
@@ -305,7 +348,13 @@ class FanWidget(tk.Tk):
     # -- live update --
     def _tick(self):
         try:
-            self.lbl_temps.configure(text=format_temps(*temp_summary()))
+            cpu_t, gpu_t = temp_summary()
+            stat = read_cpu_stat()
+            cpu_use = cpu_usage_percent(getattr(self, "_cpu_prev", None), stat)
+            self._cpu_prev = stat
+            gpu_use = read_gpu_busy()
+            self.lbl_temps.configure(
+                text=format_temps(cpu_t, gpu_t, cpu_use, gpu_use))
         except Exception:
             pass
         chans = {c["id"]: c for c in discover()}

@@ -102,6 +102,33 @@ class HardwareInfoTests(unittest.TestCase):
         finally:
             os.unlink(tmp.name)
 
+    def test_read_cpu_stat_and_usage(self):
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".stat", delete=False)
+        try:
+            tmp.write("cpu  100 0 50 850 0 0 0 0 0 0\n"
+                      "cpu0 50 0 25 425 0 0 0 0 0 0\n")
+            tmp.close()
+            stat = gui.read_cpu_stat(tmp.name)
+            self.assertEqual(stat, (1000, 850))
+            self.assertAlmostEqual(gui.cpu_usage_percent(stat, (1100, 870)), 80.0)
+            self.assertIsNone(gui.cpu_usage_percent(None, stat))
+            self.assertIsNone(gui.cpu_usage_percent(stat, stat))
+            self.assertIsNone(gui.read_cpu_stat(tmp.name + ".missing"))
+        finally:
+            os.unlink(tmp.name)
+
+    def test_read_gpu_busy(self):
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".busy", delete=False)
+        try:
+            tmp.write("37\n")
+            tmp.close()
+            with mock.patch.object(gui.glob, "glob", return_value=[tmp.name]):
+                self.assertEqual(gui.read_gpu_busy(), 37)
+            with mock.patch.object(gui.glob, "glob", return_value=[]):
+                self.assertIsNone(gui.read_gpu_busy())
+        finally:
+            os.unlink(tmp.name)
+
     def test_icon_assets_exist(self):
         for name in ("fan-hub.png", "fan-hub.svg", "fan-hub-cpu.png",
                      "fan-hub-cpu.svg", "fan-hub-gpu.png", "fan-hub-gpu.svg"):
@@ -145,6 +172,18 @@ class WidgetHelperTests(unittest.TestCase):
         self.assertEqual(self.widget.format_temps(None, None), "")
         self.assertEqual(self.widget.format_temps(50.0, None), "CPU 50°C")
         self.assertEqual(self.widget.format_temps(None, 40.0), "GPU 40°C")
+
+    def test_format_temps_with_usage(self):
+        self.assertEqual(self.widget.format_temps(45.2, 49.6, 23.4, 51),
+                         "CPU 45°C 23%   GPU 50°C 51%")
+        self.assertEqual(self.widget.format_temps(45.0, None, 10, None),
+                         "CPU 45°C 10%")
+
+    def test_cpu_usage_math(self):
+        self.assertAlmostEqual(
+            self.widget.cpu_usage_percent((1000, 850), (1100, 870)), 80.0)
+        self.assertIsNone(self.widget.cpu_usage_percent(None, (1, 1)))
+        self.assertIsNone(self.widget.cpu_usage_percent((5, 1), (5, 2)))
 
 
 class GuiIntegrationTests(unittest.TestCase):

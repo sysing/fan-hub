@@ -223,6 +223,46 @@ def ellipsize(text, limit):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
+def read_cpu_stat(path="/proc/stat"):
+    """Read aggregate CPU jiffies from /proc/stat -> (total, idle)."""
+    try:
+        with open(path) as f:
+            parts = f.readline().split()
+    except OSError:
+        return None
+    if not parts or parts[0] != "cpu":
+        return None
+    try:
+        vals = [int(x) for x in parts[1:]]
+    except ValueError:
+        return None
+    idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+    total = sum(vals[:8]) if len(vals) >= 8 else sum(vals)
+    return total, idle
+
+
+def cpu_usage_percent(prev, cur):
+    """CPU utilisation % between two /proc/stat samples."""
+    if not prev or not cur:
+        return None
+    dt = cur[0] - prev[0]
+    di = cur[1] - prev[1]
+    if dt <= 0:
+        return None
+    return max(0.0, min(100.0, 100.0 * (dt - di) / dt))
+
+
+def read_gpu_busy():
+    """GPU utilisation % from amdgpu's gpu_busy_percent, or None."""
+    for path in sorted(glob.glob("/sys/class/drm/card*/device/gpu_busy_percent")):
+        try:
+            with open(path) as f:
+                return max(0, min(100, int(f.read().strip())))
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def parse_hex_safe(color, fallback="#FFFFFF"):
     try:
         s = str(color).strip().lstrip("#")
@@ -663,18 +703,21 @@ class FanHubGui(tk.Tk):
             dot.create_oval(1, 1, 9, 9, fill=color, outline="")
             tk.Label(top, text=label, bg=CARD, fg=color,
                      font=("Sans", 9, "bold")).pack(side="left")
+            use = tk.Label(top, text="", bg=CARD, fg=DIM,
+                           font=("Sans", 9))
+            use.pack(side="right", padx=(6, 0))
             temp = tk.Label(top, text="—", bg=CARD, fg=FG,
                             font=("Sans", 13, "bold"))
             temp.pack(side="right")
             tk.Label(right, text=ellipsize(model, 30), bg=CARD, fg=DIM,
                      font=("Sans", 9)).grid(row=1, column=0, sticky="w", pady=(1, 0))
-            return temp
+            return temp, use
 
-        self.lbl_cpu_temp = hw_box(
+        self.lbl_cpu_temp, self.lbl_cpu_use = hw_box(
             hw, 0, "CPU", CHANNEL_COLORS[0], self.cpu_model,
             ["/usr/share/fan-hub/icons/fan-hub-cpu.png"])
         tk.Frame(hw, bg=LINE, width=1).grid(row=0, column=0, sticky="ns", pady=8)
-        self.lbl_gpu_temp = hw_box(
+        self.lbl_gpu_temp, self.lbl_gpu_use = hw_box(
             hw, 1, "GPU", CHANNEL_COLORS[2], self.gpu_model,
             ["/usr/share/fan-hub/icons/fan-hub-gpu.png"])
 
@@ -1114,6 +1157,12 @@ class FanHubGui(tk.Tk):
         cpu_t, gpu_t = cpu_gpu_temp_text(self.temps)
         self.lbl_cpu_temp.configure(text=cpu_t)
         self.lbl_gpu_temp.configure(text=gpu_t)
+        stat = read_cpu_stat()
+        cpu_use = cpu_usage_percent(getattr(self, "_cpu_prev", None), stat)
+        self._cpu_prev = stat
+        gpu_use = read_gpu_busy()
+        self.lbl_cpu_use.configure(text=f"{cpu_use:.0f}%" if cpu_use is not None else "")
+        self.lbl_gpu_use.configure(text=f"{gpu_use}%" if gpu_use is not None else "")
 
         for cid, cs in self.chan_state.items():
             ch = self.chans.get(cid)
