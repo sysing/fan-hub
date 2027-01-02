@@ -69,6 +69,81 @@ class RgbParityTests(unittest.TestCase):
         self.assertEqual(gui.rgb_to_hex((-5, 300, 17)), "#00FF11")
 
 
+class HardwareInfoTests(unittest.TestCase):
+    def test_parse_gpu_model_amd(self):
+        out = ("0c:00.0 VGA compatible controller: Advanced Micro Devices, Inc. "
+               "[AMD/ATI] Navi 22 [Radeon RX 6700/6700 XT/6750 XT / 6800M/6850M XT] "
+               "(rev c1)\n")
+        self.assertEqual(gui.parse_gpu_model(out),
+                         "Navi 22 [Radeon RX 6700/6700 XT/6750 XT / 6800M/6850M XT]")
+
+    def test_parse_gpu_model_nvidia(self):
+        out = "01:00.0 VGA compatible controller: NVIDIA Corporation GA104 [GeForce RTX 3070]\n"
+        self.assertEqual(gui.parse_gpu_model(out),
+                         "GA104 [GeForce RTX 3070]")
+
+    def test_parse_gpu_model_intel_3d(self):
+        out = "00:02.0 3D controller: Intel Corporation Device 1234\n"
+        self.assertEqual(gui.parse_gpu_model(out), "Device 1234")
+
+    def test_parse_gpu_model_none(self):
+        self.assertEqual(gui.parse_gpu_model("00:00.0 Host bridge: Foo\n"), "")
+        self.assertEqual(gui.parse_gpu_model(""), "")
+
+    def test_read_cpu_model(self):
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+        try:
+            tmp.write("processor\t: 0\nvendor_id\t: GenuineIntel\n"
+                      "model name\t: AMD Ryzen 5 3600 6-Core Processor\n")
+            tmp.close()
+            self.assertEqual(gui.read_cpu_model(tmp.name),
+                             "AMD Ryzen 5 3600 6-Core Processor")
+            self.assertEqual(gui.read_cpu_model(tmp.name + ".missing"), "CPU")
+        finally:
+            os.unlink(tmp.name)
+
+    def test_cpu_gpu_temp_text(self):
+        temps = {
+            "k10temp:temp1": {"id": "k10temp:temp1", "name": "k10temp",
+                              "label": "Tctl", "value": 45.0},
+            "k10temp:temp3": {"id": "k10temp:temp3", "name": "k10temp",
+                              "label": "Tccd1", "value": 47.0},
+            "amdgpu:temp1": {"id": "amdgpu:temp1", "name": "amdgpu",
+                             "label": "edge", "value": 49.0},
+            "amdgpu:temp2": {"id": "amdgpu:temp2", "name": "amdgpu",
+                             "label": "junction", "value": 60.0},
+            "amdgpu:temp3": {"id": "amdgpu:temp3", "name": "amdgpu",
+                             "label": "mem", "value": 56.0},
+        }
+        cpu, gpu = gui.cpu_gpu_temp_text(temps)
+        self.assertEqual(cpu, "Tctl 45°C  ·  Tccd1 47°C")
+        self.assertEqual(gpu, "Edge 49°C  ·  Junction 60°C  ·  Mem 56°C")
+
+    def test_cpu_gpu_temp_text_fallback(self):
+        temps = {
+            "nct6792:temp2": {"id": "nct6792:temp2", "name": "nct6792",
+                              "label": "CPUTIN", "value": 36.0},
+        }
+        cpu, gpu = gui.cpu_gpu_temp_text(temps)
+        self.assertEqual(cpu, "CPUTIN 36°C")
+        self.assertEqual(gpu, "—")
+        self.assertEqual(gui.cpu_gpu_temp_text({}), ("—", "—"))
+
+
+class WidgetHelperTests(unittest.TestCase):
+    def setUp(self):
+        self.widget = load_module("fan_hub_widget", "fan-hub-widget.py")
+
+    def test_format_temps(self):
+        self.assertEqual(self.widget.format_temps(45.2, (49.6, 60.4)),
+                         "CPU 45°C   GPU 50°/60°")
+        self.assertEqual(self.widget.format_temps(None, (None, None)), "")
+        self.assertEqual(self.widget.format_temps(50.0, (None, None)),
+                         "CPU 50°C")
+        self.assertEqual(self.widget.format_temps(None, (40.0, None)),
+                         "GPU 40°")
+
+
 class GuiIntegrationTests(unittest.TestCase):
     """Instantiate the GUI against a fake hwmon tree (needs a display)."""
 

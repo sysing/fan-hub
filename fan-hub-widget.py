@@ -85,6 +85,37 @@ def discover():
     return chans
 
 
+def temp_summary():
+    """Return (cpu_temp_c, (gpu_edge_c, gpu_junction_c)) from hwmon."""
+    cpu = None
+    gpu = (None, None)
+    for h in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        name = read_str(os.path.join(h, "name"))
+        if name == "k10temp":
+            v = read_int(os.path.join(h, "temp1_input"))
+            if v is not None:
+                cpu = v / 1000.0
+        elif name == "amdgpu":
+            e = read_int(os.path.join(h, "temp1_input"))
+            j = read_int(os.path.join(h, "temp2_input"))
+            gpu = (e / 1000.0 if e is not None else None,
+                   j / 1000.0 if j is not None else None)
+    return cpu, gpu
+
+
+def format_temps(cpu, gpu):
+    """Compact temperature line for the widget header."""
+    parts = []
+    if cpu is not None:
+        parts.append(f"CPU {cpu:.0f}°C")
+    if gpu and gpu[0] is not None:
+        s = f"GPU {gpu[0]:.0f}°"
+        if gpu[1] is not None:
+            s += f"/{gpu[1]:.0f}°"
+        parts.append(s)
+    return "   ".join(parts)
+
+
 def load_labels():
     labels = dict(DEFAULT_LABELS)
     try:
@@ -120,8 +151,8 @@ class FanWidget(tk.Tk):
         self.body.pack(fill="both", expand=True, padx=1, pady=1)
 
         self._build()
-        self._restore_pos()
         self._show_all()
+        self._restore_pos()
         self._tick()
 
     # -- window helpers --
@@ -138,6 +169,12 @@ class FanWidget(tk.Tk):
                     return
                 except tk.TclError:
                     continue
+
+    def _fit_height(self):
+        """Resize the window to fit its current content, keeping position."""
+        self.update_idletasks()
+        h = max(60, self.body.winfo_reqheight())
+        self.geometry(f"{WIDTH}x{h}+{self.winfo_x()}+{self.winfo_y()}")
 
     def _restore_pos(self):
         self.update_idletasks()
@@ -212,7 +249,10 @@ class FanWidget(tk.Tk):
                              font=("Sans", 8, "bold"), padx=8, pady=1,
                              cursor="hand2", highlightthickness=0)
         edit_btn.pack(side="right")
-        for w in (head, title, self.body):
+        self.lbl_temps = tk.Label(self.body, text="", bg=BG, fg=DIM,
+                                  font=("Sans", 8))
+        self.lbl_temps.pack(anchor="w", padx=10, pady=(0, 2))
+        for w in (head, title, self.lbl_temps, self.body):
             w.bind("<Button-1>", self._press)
             w.bind("<B1-Motion>", self._drag)
             w.bind("<ButtonRelease-1>", self._release)
@@ -229,6 +269,8 @@ class FanWidget(tk.Tk):
         chans = discover()
         for i, ch in enumerate(chans):
             self._make_row(i, ch)
+        if self.winfo_exists():
+            self._fit_height()
 
     def _make_row(self, i, ch):
         cid = ch["id"]
@@ -266,6 +308,10 @@ class FanWidget(tk.Tk):
 
     # -- live update --
     def _tick(self):
+        try:
+            self.lbl_temps.configure(text=format_temps(*temp_summary()))
+        except Exception:
+            pass
         chans = {c["id"]: c for c in discover()}
         # re-create rows if hardware appeared/disappeared
         if set(chans) != set(self._rows) and self.hidden == set():

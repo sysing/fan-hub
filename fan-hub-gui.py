@@ -144,6 +144,84 @@ def discover(root="/sys/class/hwmon"):
     return chans, temps
 
 
+VENDOR_PREFIXES = (
+    "Advanced Micro Devices, Inc. [AMD/ATI] ",
+    "Advanced Micro Devices, Inc. [AMD] ",
+    "Advanced Micro Devices, Inc. ",
+    "NVIDIA Corporation ",
+    "Intel Corporation ",
+)
+
+
+def read_cpu_model(path="/proc/cpuinfo"):
+    """Return the CPU model string from /proc/cpuinfo."""
+    try:
+        with open(path) as f:
+            for line in f:
+                if line.lower().startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return "CPU"
+
+
+def parse_gpu_model(lspci_output):
+    """Extract a tidy GPU name from `lspci` text."""
+    for line in (lspci_output or "").splitlines():
+        if ("VGA compatible controller" in line
+                or "3D controller" in line
+                or "Display controller" in line):
+            rest = line.split("controller:", 1)[-1].strip()
+            rest = re.sub(r"\s*\(rev [0-9a-f]+\)\s*$", "", rest, flags=re.I)
+            for prefix in VENDOR_PREFIXES:
+                if rest.startswith(prefix):
+                    rest = rest[len(prefix):]
+                    break
+            return rest.strip() or "GPU"
+    return ""
+
+
+def detect_models():
+    """Return (cpu_model, gpu_model) strings, cached by the GUI."""
+    cpu = read_cpu_model()
+    gpu = ""
+    try:
+        out = subprocess.run(["lspci"], capture_output=True, text=True,
+                             timeout=3).stdout
+        gpu = parse_gpu_model(out)
+    except Exception:
+        pass
+    if not gpu:
+        # fallback: PCI ids from sysfs
+        for card in sorted(glob.glob("/sys/class/drm/card[0-9]*/device")):
+            try:
+                v = open(os.path.join(card, "vendor")).read().strip().replace("0x", "")
+                d = open(os.path.join(card, "device")).read().strip().replace("0x", "")
+                gpu = f"GPU {v}:{d}"
+                break
+            except OSError:
+                continue
+    return cpu, gpu or "GPU"
+
+
+def cpu_gpu_temp_text(temps):
+    """Return (cpu_text, gpu_text) formatted from discover()'s temps dict."""
+    def pick(name, wanted):
+        items = []
+        for t in temps.values():
+            if t.get("name") == name and t.get("label") in wanted:
+                items.append((wanted.index(t["label"]), t["label"], t["value"]))
+        items.sort()
+        def disp(lbl):
+            return lbl if lbl[:1].isupper() else lbl.capitalize()
+        return "  ·  ".join(f"{disp(label)} {value:.0f}°C"
+                            for _, label, value in items)
+
+    cpu = pick("k10temp", ["Tctl", "Tccd1"]) or pick("nct6792", ["CPUTIN"])
+    gpu = pick("amdgpu", ["edge", "junction", "mem"])
+    return cpu or "—", gpu or "—"
+
+
 def parse_hex_safe(color, fallback="#FFFFFF"):
     try:
         s = str(color).strip().lstrip("#")
@@ -536,6 +614,36 @@ class FanHubGui(tk.Tk):
         self.lbl_service = tk.Label(pill, text="…", bg=CARD, fg=DIM,
                                     font=("Sans", 9, "bold"))
         self.lbl_service.pack(side="left", padx=(0, 10), pady=4)
+
+        # hardware card: CPU/GPU model + live temps
+        self.cpu_model, self.gpu_model = detect_models()
+        hw = tk.Frame(outer, bg=CARD, highlightthickness=1,
+                      highlightbackground=LINE)
+        hw.pack(fill="x", padx=16, pady=(0, 10))
+        hw.columnconfigure(0, weight=1, uniform="hw")
+        hw.columnconfigure(1, weight=1, uniform="hw")
+
+        cbox = tk.Frame(hw, bg=CARD)
+        cbox.grid(row=0, column=0, sticky="ew", padx=14, pady=9)
+        tk.Label(cbox, text="CPU", bg=CARD, fg=ACCENT,
+                 font=("Sans", 8, "bold")).pack(anchor="w")
+        tk.Label(cbox, text=self.cpu_model[:44], bg=CARD, fg=FG,
+                 font=("Sans", 10, "bold")).pack(anchor="w")
+        self.lbl_cpu_temp = tk.Label(cbox, text="—", bg=CARD, fg=DIM,
+                                     font=("Sans", 9))
+        self.lbl_cpu_temp.pack(anchor="w")
+
+        tk.Frame(hw, bg=LINE, width=1).grid(row=0, column=0, sticky="ns",
+                                            pady=8, padx=(0, 0))
+        gbox = tk.Frame(hw, bg=CARD)
+        gbox.grid(row=0, column=1, sticky="ew", padx=14, pady=9)
+        tk.Label(gbox, text="GPU", bg=CARD, fg=GOOD,
+                 font=("Sans", 8, "bold")).pack(anchor="w")
+        tk.Label(gbox, text=self.gpu_model[:44], bg=CARD, fg=FG,
+                 font=("Sans", 10, "bold")).pack(anchor="w")
+        self.lbl_gpu_temp = tk.Label(gbox, text="—", bg=CARD, fg=DIM,
+                                     font=("Sans", 9))
+        self.lbl_gpu_temp.pack(anchor="w")
 
         # tab bar
         tabbar = tk.Frame(outer, bg=BG)
@@ -977,6 +1085,9 @@ class FanHubGui(tk.Tk):
 
     def _tick(self):
         self.chans, self.temps = discover()
+        cpu_t, gpu_t = cpu_gpu_temp_text(self.temps)
+        self.lbl_cpu_temp.configure(text=cpu_t)
+        self.lbl_gpu_temp.configure(text=gpu_t)
 
         for cid, cs in self.chan_state.items():
             ch = self.chans.get(cid)
@@ -1037,8 +1148,7 @@ class FanHubGui(tk.Tk):
                 self._svc_state = "unknown"
         st = self._svc_state
         if st == "active":
-            self._refresh_service_pill("active" if preview.get("enabled", True)
-                                       else "RGB paused", GOOD)
+            self._refresh_service_pill("active", GOOD)
         else:
             self._refresh_service_pill(st, "#f87171")
 
