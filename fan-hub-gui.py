@@ -218,6 +218,11 @@ def cpu_gpu_temp_text(temps):
     return cpu or "—", gpu or "—"
 
 
+def ellipsize(text, limit):
+    text = str(text)
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
 def parse_hex_safe(color, fallback="#FFFFFF"):
     try:
         s = str(color).strip().lstrip("#")
@@ -641,12 +646,12 @@ class FanHubGui(tk.Tk):
 
         def hw_box(parent, col, label, color, model, pic_paths):
             box = tk.Frame(parent, bg=CARD)
-            box.grid(row=0, column=col, sticky="ew", padx=14, pady=8)
+            box.grid(row=0, column=col, sticky="ew", padx=12, pady=6)
             box.columnconfigure(1, weight=1)
             pic = self._load_picture(pic_paths, subsample=2)
             if pic is not None:
                 tk.Label(box, image=pic, bg=CARD).grid(
-                    row=0, column=0, rowspan=2, padx=(0, 10))
+                    row=0, column=0, rowspan=2, padx=(0, 8))
             right = tk.Frame(box, bg=CARD)
             right.grid(row=0, column=1, sticky="ew")
             right.columnconfigure(0, weight=1)
@@ -661,8 +666,8 @@ class FanHubGui(tk.Tk):
             temp = tk.Label(top, text="—", bg=CARD, fg=FG,
                             font=("Sans", 13, "bold"))
             temp.pack(side="right")
-            tk.Label(right, text=model[:46], bg=CARD, fg=DIM,
-                     font=("Sans", 9)).grid(row=1, column=0, sticky="w", pady=(2, 0))
+            tk.Label(right, text=ellipsize(model, 30), bg=CARD, fg=DIM,
+                     font=("Sans", 9)).grid(row=1, column=0, sticky="w", pady=(1, 0))
             return temp
 
         self.lbl_cpu_temp = hw_box(
@@ -746,41 +751,38 @@ class FanHubGui(tk.Tk):
 
         card = tk.Frame(self.tab_fans, bg=CARD, highlightthickness=1,
                         highlightbackground=LINE)
-        card.pack(fill="x", pady=(0, 10))
+        card.pack(fill="x", pady=(0, 8))
         tk.Frame(card, bg=color, width=4).pack(side="left", fill="y")
         inner = tk.Frame(card, bg=CARD)
-        inner.pack(side="left", fill="both", expand=True, padx=12, pady=10)
+        inner.pack(side="left", fill="both", expand=True, padx=12, pady=8)
 
-        # title row
+        # title + live RPM/duty on one row
         head = tk.Frame(inner, bg=CARD)
         head.pack(fill="x")
-        left = tk.Frame(head, bg=CARD)
-        left.pack(side="left")
-        tk.Label(left, text=label, bg=CARD, fg=FG,
+        tk.Label(head, text=label, bg=CARD, fg=FG,
                  font=("Sans", 11, "bold")).pack(side="left")
-        tk.Label(left, text=f"  {cid}", bg=CARD, fg=DIM,
-                 font=("Sans", 8)).pack(side="left", pady=(3, 0))
         right = tk.Frame(head, bg=CARD)
         right.pack(side="right")
-        duty = tk.Label(right, text="—", bg=CARD, fg=DIM, font=("Sans", 9))
+        duty = tk.Label(right, text="", bg=CARD, fg=DIM, font=("Sans", 9))
         duty.pack(side="right", padx=(8, 0))
         rpm = tk.Label(right, text="— RPM", bg=CARD, fg=FG,
-                       font=("Sans", 13, "bold"))
+                       font=("Sans", 12, "bold"))
         rpm.pack(side="right")
 
-        live = tk.Label(inner, text="…", bg=CARD, fg=DIM, font=("Sans", 9))
-        live.pack(anchor="w", pady=(2, 8))
-
-        # mode selector
+        # mode selector + live hint on one row
+        segrow = tk.Frame(inner, bg=CARD)
+        segrow.pack(fill="x", pady=(6, 0))
         mode_var = tk.StringVar(value=ccfg.get("mode", "auto"))
-        seg = Segmented(inner, [("auto", "Auto (BIOS)"), ("curve", "Curve"),
-                                ("manual", "Manual")], mode_var,
+        seg = Segmented(segrow, [("auto", "Auto"), ("curve", "Curve"),
+                                 ("manual", "Manual")], mode_var,
                         command=lambda c=cid: self._mode_changed(c))
-        seg.pack(anchor="w")
+        seg.pack(side="left")
+        live = tk.Label(segrow, text="", bg=CARD, fg=DIM, font=("Sans", 9))
+        live.pack(side="right", pady=(3, 0))
 
-        # controls container
+        # controls container (empty in Auto mode)
         ctrl = tk.Frame(inner, bg=CARD)
-        ctrl.pack(fill="x", pady=(10, 0))
+        ctrl.pack(fill="x")
 
         # curve controls
         cv = ccfg.get("curve", dict(DEFAULT_CURVE))
@@ -802,14 +804,14 @@ class FanHubGui(tk.Tk):
         self._temp_disp_to_id = disp_map
 
         trow = tk.Frame(curve_frame, bg=CARD)
-        trow.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        trow.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(8, 4))
         trow.columnconfigure(1, weight=1)
-        tk.Label(trow, text="Temperature source", bg=CARD, fg=DIM,
+        tk.Label(trow, text="Temp source", bg=CARD, fg=DIM,
                  font=("Sans", 9)).grid(row=0, column=0, sticky="w")
         temp_disp_var = tk.StringVar(value=cur_disp)
         temp_combo = ttk.Combobox(trow, textvariable=temp_disp_var,
                                   values=temp_disps, state="readonly",
-                                  style="Dark.TCombobox", width=26,
+                                  style="Dark.TCombobox", width=24,
                                   font=("Sans", 9))
         temp_combo.grid(row=0, column=1, sticky="ew", padx=(10, 0))
 
@@ -832,7 +834,7 @@ class FanHubGui(tk.Tk):
                         accent=color, on_change=self._schedule_save)
             sl.grid(row=1 + j // 2, column=j % 2, sticky="ew",
                     padx=(0, 10) if j % 2 == 0 else (10, 0),
-                    pady=(0, 8))
+                    pady=(0, 6))
             curve_sliders.append(sl)
 
         # manual controls
@@ -843,10 +845,10 @@ class FanHubGui(tk.Tk):
         floor_var = tk.DoubleVar(value=float(ccfg.get("min_percent", 25)))
         Slider(manual_frame, "Manual speed", manual_var, SAFETY_MIN, 100, 1, "%",
                accent=color, on_change=self._schedule_save).grid(
-            row=0, column=0, sticky="ew", padx=(0, 10))
+            row=0, column=0, sticky="ew", padx=(0, 10), pady=(10, 2))
         Slider(manual_frame, "Safety floor", floor_var, SAFETY_MIN, 100, 1, "%",
                accent=color, on_change=self._schedule_save).grid(
-            row=0, column=1, sticky="ew", padx=(10, 0))
+            row=0, column=1, sticky="ew", padx=(10, 0), pady=(10, 2))
 
         self.chan_state[cid] = {
             "mode_var": mode_var, "seg": seg,
@@ -894,12 +896,13 @@ class FanHubGui(tk.Tk):
         # status card
         card = tk.Frame(self.tab_rgb, bg=CARD, highlightthickness=1,
                         highlightbackground=LINE)
-        card.pack(fill="x", pady=(0, 10))
-        sw = tk.Canvas(card, width=46, height=46, bg=CARD, highlightthickness=0, bd=0)
-        sw.pack(side="left", padx=(14, 12), pady=10)
+        card.pack(fill="x", pady=(0, 8))
+        sw = tk.Canvas(card, width=42, height=42, bg=CARD,
+                       highlightthickness=0, bd=0)
+        sw.pack(side="left", padx=(12, 10), pady=8)
         self.sw_status = sw
         mid = tk.Frame(card, bg=CARD)
-        mid.pack(side="left", pady=10)
+        mid.pack(side="left", pady=8)
         self.lbl_color = tk.Label(mid, text="#------", bg=CARD, fg=FG,
                                   font=("Sans", 12, "bold"))
         self.lbl_color.pack(anchor="w")
@@ -907,37 +910,33 @@ class FanHubGui(tk.Tk):
                                 font=("Sans", 9))
         self.lbl_rpm.pack(anchor="w")
         self.lbl_pct = tk.Label(card, text="—%", bg=CARD, fg=FG,
-                                font=("Sans", 22, "bold"))
-        self.lbl_pct.pack(side="right", padx=16)
+                                font=("Sans", 20, "bold"))
+        self.lbl_pct.pack(side="right", padx=14)
 
-        # toggles card
+        # settings card: toggles + colours
         tcard = tk.Frame(self.tab_rgb, bg=CARD, highlightthickness=1,
                          highlightbackground=LINE)
-        tcard.pack(fill="x", pady=(0, 10))
+        tcard.pack(fill="x", pady=(0, 8))
         self.var_rgb_enabled = tk.BooleanVar(value=bool(rgb.get("enabled", True)))
         self.var_rgb_override = tk.BooleanVar(value=bool(rgb.get("override", False)))
         Toggle(tcard, "Sync RGB brightness to fan RPM", self.var_rgb_enabled,
-               command=self._on_sync_toggle).pack(fill="x", padx=14, pady=(10, 6))
+               command=self._on_sync_toggle).pack(fill="x", padx=12, pady=(10, 5))
         Toggle(tcard, "Override — fixed colour", self.var_rgb_override,
-               command=self._schedule_save).pack(fill="x", padx=14, pady=(0, 10))
-
-        # colours card
-        ccard = tk.Frame(self.tab_rgb, bg=CARD, highlightthickness=1,
-                         highlightbackground=LINE)
-        ccard.pack(fill="x", pady=(0, 10))
-        self.sw_base = self._color_row(ccard, "Base colour (max speed)",
-                                       rgb.get("base_color", "#FF6600"), self._pick_base)
-        self.sw_over = self._color_row(ccard, "Override colour",
+               command=self._schedule_save).pack(fill="x", padx=12, pady=(0, 8))
+        tk.Frame(tcard, bg=LINE, height=1).pack(fill="x", padx=12, pady=(0, 2))
+        self.sw_base = self._color_row(tcard, "Base colour",
+                                       rgb.get("base_color", "#FF6600"),
+                                       self._pick_base, top_pad=6)
+        self.sw_over = self._color_row(tcard, "Override colour",
                                        rgb.get("override_color", "#FFFFFF"),
-                                       self._pick_override, top_pad=0)
+                                       self._pick_override, top_pad=4)
 
-        # curve card (synced mode)
+        # brightness card: curve/fixed + source + updates
         cur = tk.Frame(self.tab_rgb, bg=CARD, highlightthickness=1,
                        highlightbackground=LINE)
-        cur.pack(fill="x", pady=(0, 10))
+        cur.pack(fill="x")
         cur.columnconfigure(0, weight=1, uniform="r")
         cur.columnconfigure(1, weight=1, uniform="r")
-        cur.columnconfigure(2, weight=1, uniform="r")
         self.curve_frame = cur
         v1 = tk.DoubleVar(value=float(rgb.get("min_percent", 10)))
         v2 = tk.DoubleVar(value=float(rgb.get("max_percent", 100)))
@@ -946,33 +945,29 @@ class FanHubGui(tk.Tk):
         self.vars.update({"rgb_min_percent": v1, "rgb_max_percent": v2,
                           "rgb_min_rpm": v3, "rgb_max_rpm": v4})
         self.sync_widgets = []
-        for txt, var, lo, hi, unit, row_, col_, pad in (
-            ("Idle brightness", v1, 0, 100, "%", 0, 0, (14, 10)),
-            ("Max brightness", v2, 0, 100, "%", 0, 1, (10, 14)),
-            ("Idle RPM", v3, 0, 6000, "", 1, 0, (14, 10)),
-            ("Max RPM", v4, 500, 6000, "", 1, 1, (10, 14)),
+        for txt, var, lo, hi, unit, row_, col_, pad, pady in (
+            ("Idle brightness", v1, 0, 100, "%", 0, 0, (12, 10), (10, 5)),
+            ("Max brightness", v2, 0, 100, "%", 0, 1, (10, 12), (10, 5)),
+            ("Idle RPM", v3, 0, 6000, "", 1, 0, (12, 10), (0, 5)),
+            ("Max RPM", v4, 500, 6000, "", 1, 1, (10, 12), (0, 5)),
         ):
             sl = Slider(cur, txt, var, lo, hi, 1, unit, accent=ACCENT,
                         on_change=self._schedule_save)
-            sl.grid(row=row_, column=col_, sticky="ew",
-                    padx=pad, pady=(12, 8) if row_ == 0 else (0, 12))
+            sl.grid(row=row_, column=col_, sticky="ew", padx=pad, pady=pady)
             self.sync_widgets.append(sl)
-        # fixed brightness (used when sync is off) lives in the same card
+
+        # fixed brightness (used when sync is off)
         vf = tk.DoubleVar(value=float(rgb.get("fixed_percent", 100.0)))
         self.vars["rgb_fixed_percent"] = vf
-        self.fixed_slider = Slider(cur, "Fixed brightness (sync off)", vf, 0, 100,
-                                   1, "%", accent=ACCENT, on_change=self._schedule_save)
+        self.fixed_slider = Slider(cur, "Fixed brightness", vf, 0, 100, 1, "%",
+                                   accent=ACCENT, on_change=self._schedule_save)
         self.fixed_slider.grid(row=2, column=0, columnspan=2, sticky="ew",
-                               padx=(14, 10), pady=(0, 12))
-        cur.grid_rowconfigure(2, weight=0)
+                               padx=(12, 12), pady=(8, 4))
 
-        # source + updates card
-        upd = tk.Frame(self.tab_rgb, bg=CARD, highlightthickness=1,
-                       highlightbackground=LINE)
-        upd.pack(fill="x")
-        upd.columnconfigure(1, weight=1)
-        srcrow = tk.Frame(upd, bg=CARD)
-        srcrow.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=(12, 8))
+        # RPM source
+        srcrow = tk.Frame(cur, bg=CARD)
+        srcrow.grid(row=3, column=0, columnspan=2, sticky="ew", padx=12,
+                    pady=(4, 4))
         self.srcrow = srcrow
         srcrow.columnconfigure(1, weight=1)
         tk.Label(srcrow, text="RPM source", bg=CARD, fg=DIM,
@@ -983,7 +978,7 @@ class FanHubGui(tk.Tk):
         src_disps = []
         for cid in self.chans:
             ccfg = self.cfg["channels"].get(cid, {})
-            d = f"{ccfg.get('label', cid)} [{cid}]"
+            d = ccfg.get("label", cid)
             self._disp_to_chan[d] = cid
             self._chan_to_disp[cid] = d
             src_disps.append(d)
@@ -998,19 +993,22 @@ class FanHubGui(tk.Tk):
         self.vars["rpm_source_disp"] = src_var
         combo = ttk.Combobox(srcrow, textvariable=src_var, values=src_disps,
                              state="readonly", style="Dark.TCombobox",
-                             width=30, font=("Sans", 9))
+                             width=18, font=("Sans", 9))
         combo.grid(row=0, column=1, sticky="ew", padx=(10, 0))
         combo.bind("<<ComboboxSelected>>", self._schedule_save)
 
+        # divider + update settings at the bottom
+        tk.Frame(cur, bg=LINE, height=1).grid(row=4, column=0, columnspan=2,
+                                              sticky="ew", padx=12, pady=(2, 2))
         vp = tk.DoubleVar(value=float(self.cfg.get("poll_interval", 2.0)))
         vc = tk.DoubleVar(value=float(rgb.get("min_change", 4)))
         self.vars.update({"poll_interval": vp, "rgb_min_change": vc})
-        Slider(upd, "Sample period", vp, 0.5, 10.0, 0.5, "s", accent=ACCENT,
+        Slider(cur, "Sample period", vp, 0.5, 10.0, 0.5, "s", accent=ACCENT,
                on_change=self._schedule_save).grid(
-            row=1, column=0, sticky="ew", padx=(14, 10), pady=(0, 12))
-        Slider(upd, "Brightness step", vc, 0, 20, 1, "%", accent=ACCENT,
+            row=5, column=0, sticky="ew", padx=(12, 10), pady=(4, 10))
+        Slider(cur, "Brightness step", vc, 0, 20, 1, "%", accent=ACCENT,
                on_change=self._schedule_save).grid(
-            row=1, column=1, sticky="ew", padx=(10, 14), pady=(0, 12))
+            row=5, column=1, sticky="ew", padx=(10, 12), pady=(4, 10))
         self._apply_sync_visibility(save=False)
 
     def _on_sync_toggle(self):
@@ -1035,7 +1033,7 @@ class FanHubGui(tk.Tk):
 
     def _color_row(self, parent, text, color, command, top_pad=12):
         row = tk.Frame(parent, bg=CARD)
-        row.pack(fill="x", padx=14, pady=(top_pad, 10 if top_pad else 0))
+        row.pack(fill="x", padx=12, pady=(top_pad, 8))
         tk.Label(row, text=text, bg=CARD, fg=DIM,
                  font=("Sans", 9)).pack(side="left")
         flat_button(row, "Pick…", command).pack(side="right")
@@ -1128,14 +1126,14 @@ class FanHubGui(tk.Tk):
                     pwm_pct = (pwm / ch["pwm_max"] * 100.0) if en == 1 else None
             pct, temp_v = self._compute_preview(cid, self.temps)
             mode = cs["mode_var"].get()
-            bits = []
-            if temp_v is not None:
-                bits.append(f"Temp {temp_v:.1f}°C")
-            if pct is not None:
-                bits.append(f"Target {pct:.0f}%")
-            elif mode == "auto":
-                bits.append("BIOS auto control")
-            cs["live"].configure(text="   ·   ".join(bits) if bits else "—")
+            if mode == "auto":
+                live_txt = "BIOS auto"
+            elif pct is not None:
+                live_txt = (f"{temp_v:.0f}°C  →  {pct:.0f}%"
+                            if temp_v is not None else f"→ {pct:.0f}%")
+            else:
+                live_txt = ""
+            cs["live"].configure(text=live_txt)
             cs["rpm"].configure(text=f"{rpm} RPM" if rpm is not None else "— RPM")
             cs["duty"].configure(text=f"{pwm_pct:.0f}%" if pwm_pct is not None else "")
 
