@@ -482,6 +482,26 @@ class FanHubGui(tk.Tk):
                 except tk.TclError:
                     continue
 
+    def _load_picture(self, paths, subsample=2):
+        """Load the first existing PNG as a PhotoImage (kept alive)."""
+        script_dir = os.path.dirname(os.path.realpath(__file__))
+        candidates = list(paths) + [
+            os.path.join(script_dir, "icons", os.path.basename(p)) for p in paths
+        ]
+        for path in candidates:
+            if os.path.exists(path):
+                try:
+                    img = tk.PhotoImage(file=path)
+                    if subsample > 1:
+                        img = img.subsample(subsample, subsample)
+                    if not hasattr(self, "_pic_refs"):
+                        self._pic_refs = []
+                    self._pic_refs.append(img)
+                    return img
+                except tk.TclError:
+                    continue
+        return None
+
     # -- config --
     def load_config(self):
         cfg = json.loads(json.dumps(DEFAULTS))
@@ -619,11 +639,18 @@ class FanHubGui(tk.Tk):
         hw.columnconfigure(0, weight=1, uniform="hw")
         hw.columnconfigure(1, weight=1, uniform="hw")
 
-        def hw_box(parent, col, label, color, model):
+        def hw_box(parent, col, label, color, model, pic_paths):
             box = tk.Frame(parent, bg=CARD)
-            box.grid(row=0, column=col, sticky="ew", padx=14, pady=9)
-            box.columnconfigure(0, weight=1)
-            top = tk.Frame(box, bg=CARD)
+            box.grid(row=0, column=col, sticky="ew", padx=14, pady=8)
+            box.columnconfigure(1, weight=1)
+            pic = self._load_picture(pic_paths, subsample=2)
+            if pic is not None:
+                tk.Label(box, image=pic, bg=CARD).grid(
+                    row=0, column=0, rowspan=2, padx=(0, 10))
+            right = tk.Frame(box, bg=CARD)
+            right.grid(row=0, column=1, sticky="ew")
+            right.columnconfigure(0, weight=1)
+            top = tk.Frame(right, bg=CARD)
             top.grid(row=0, column=0, sticky="ew")
             dot = tk.Canvas(top, width=10, height=10, bg=CARD,
                             highlightthickness=0, bd=0)
@@ -634,13 +661,17 @@ class FanHubGui(tk.Tk):
             temp = tk.Label(top, text="—", bg=CARD, fg=FG,
                             font=("Sans", 13, "bold"))
             temp.pack(side="right")
-            tk.Label(box, text=model[:46], bg=CARD, fg=DIM,
+            tk.Label(right, text=model[:46], bg=CARD, fg=DIM,
                      font=("Sans", 9)).grid(row=1, column=0, sticky="w", pady=(2, 0))
             return temp
 
-        self.lbl_cpu_temp = hw_box(hw, 0, "CPU", CHANNEL_COLORS[0], self.cpu_model)
+        self.lbl_cpu_temp = hw_box(
+            hw, 0, "CPU", CHANNEL_COLORS[0], self.cpu_model,
+            ["/usr/share/fan-hub/icons/fan-hub-cpu.png"])
         tk.Frame(hw, bg=LINE, width=1).grid(row=0, column=0, sticky="ns", pady=8)
-        self.lbl_gpu_temp = hw_box(hw, 1, "GPU", CHANNEL_COLORS[2], self.gpu_model)
+        self.lbl_gpu_temp = hw_box(
+            hw, 1, "GPU", CHANNEL_COLORS[2], self.gpu_model,
+            ["/usr/share/fan-hub/icons/fan-hub-gpu.png"])
 
         # tab bar
         tabbar = tk.Frame(outer, bg=BG)

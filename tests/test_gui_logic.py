@@ -102,6 +102,11 @@ class HardwareInfoTests(unittest.TestCase):
         finally:
             os.unlink(tmp.name)
 
+    def test_icon_assets_exist(self):
+        for name in ("fan-hub.png", "fan-hub.svg", "fan-hub-cpu.png",
+                     "fan-hub-cpu.svg", "fan-hub-gpu.png", "fan-hub-gpu.svg"):
+            self.assertTrue((ROOT / "icons" / name).exists(), name)
+
     def test_cpu_gpu_temp_text(self):
         temps = {
             "k10temp:temp1": {"id": "k10temp:temp1", "name": "k10temp",

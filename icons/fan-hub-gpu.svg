@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64" viewBox="0 0 160 80">
+  <defs>
+    <linearGradient id="pcb" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c3342"/>
+      <stop offset="1" stop-color="#181c26"/>
+    </linearGradient>
+    <radialGradient id="fanFace" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#3a4a63"/>
+      <stop offset="1" stop-color="#1e2433"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffb84d"/>
+      <stop offset="1" stop-color="#ff7a45"/>
+    </linearGradient>
+  </defs>
+
+  <!-- bracket -->
+  <rect x="6" y="10" width="8" height="56" rx="2" fill="#8f9ab0" stroke="#5e6980" stroke-width="1.5"/>
+  <rect x="8" y="16" width="4" height="10" rx="1" fill="#2a2f3d"/>
+  <rect x="8" y="50" width="4" height="10" rx="1" fill="#2a2f3d"/>
+
+  <!-- shroud -->
+  <rect x="16" y="14" width="138" height="50" rx="8" fill="url(#pcb)" stroke="#4c566c" stroke-width="2"/>
+
+  <!-- accent stripe -->
+  <rect x="20" y="17" width="130" height="4" rx="2" fill="url(#accent)"/>
+
+  <!-- fans -->
+  <g>
+    <circle cx="54" cy="44" r="18" fill="url(#fanFace)" stroke="#6f7b93" stroke-width="2"/>
+    <g fill="#9fb0cc">
+      <path d="M54 44 C50 34 58 28 64 30 C64 36 60 41 54 44 Z"/>
+      <path d="M54 44 C64 40 70 48 68 54 C62 54 57 50 54 44 Z"/>
+      <path d="M54 44 C58 54 50 60 44 58 C44 52 48 47 54 44 Z"/>
+      <path d="M54 44 C44 48 38 40 40 34 C46 34 51 38 54 44 Z"/>
+    </g>
+    <circle cx="54" cy="44" r="5" fill="#4c566c" stroke="#9fb0cc" stroke-width="1.5"/>
+  </g>
+  <g>
+    <circle cx="112" cy="44" r="18" fill="url(#fanFace)" stroke="#6f7b93" stroke-width="2"/>
+    <g fill="#9fb0cc">
+      <path d="M112 44 C108 34 116 28 122 30 C122 36 118 41 112 44 Z"/>
+      <path d="M112 44 C122 40 128 48 126 54 C120 54 115 50 112 44 Z"/>
+      <path d="M112 44 C116 54 108 60 102 58 C102 52 106 47 112 44 Z"/>
+      <path d="M112 44 C102 48 96 40 98 34 C104 34 109 38 112 44 Z"/>
+    </g>
+    <circle cx="112" cy="44" r="5" fill="#4c566c" stroke="#9fb0cc" stroke-width="1.5"/>
+  </g>
+
+  <!-- PCIe connector -->
+  <rect x="44" y="64" width="84" height="8" rx="2" fill="#d8b25a" stroke="#8f7430" stroke-width="1"/>
+  <g stroke="#8f7430" stroke-width="1">
+    <path d="M52 64 V72 M60 64 V72 M68 64 V72 M76 64 V72 M84 64 V72 M92 64 V72 M100 64 V72 M108 64 V72 M116 64 V72"/>
+  </g>
+
+  <!-- power connector -->
+  <rect x="132" y="10" width="14" height="8" rx="2" fill="#1a1e28" stroke="#4c566c" stroke-width="1.5"/>
+</svg>

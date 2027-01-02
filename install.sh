@@ -67,6 +67,11 @@ install -Dm644 fan-hub-gui.desktop /usr/share/applications/fan-hub-gui.desktop
 install -Dm644 fan-hub-widget.desktop /usr/share/applications/fan-hub-widget.desktop
 install -Dm644 icons/fan-hub.svg /usr/share/icons/hicolor/scalable/apps/fan-hub.svg
 install -Dm644 icons/fan-hub.png /usr/share/icons/hicolor/256x256/apps/fan-hub.png
+install -Dm644 icons/fan-hub-cpu.svg icons/fan-hub-cpu.png /usr/share/fan-hub/icons/ 2>/dev/null || {
+    install -d /usr/share/fan-hub/icons
+    install -m644 icons/fan-hub-cpu.svg icons/fan-hub-cpu.png /usr/share/fan-hub/icons/
+}
+install -m644 icons/fan-hub-gpu.svg icons/fan-hub-gpu.png /usr/share/fan-hub/icons/
 gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 
