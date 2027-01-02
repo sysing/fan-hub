@@ -116,8 +116,8 @@ class HardwareInfoTests(unittest.TestCase):
                              "label": "mem", "value": 56.0},
         }
         cpu, gpu = gui.cpu_gpu_temp_text(temps)
-        self.assertEqual(cpu, "Tctl 45°C  ·  Tccd1 47°C")
-        self.assertEqual(gpu, "Edge 49°C  ·  Junction 60°C  ·  Mem 56°C")
+        self.assertEqual(cpu, "45°C")     # single temp: Tctl
+        self.assertEqual(gpu, "49°C")     # single temp: edge
 
     def test_cpu_gpu_temp_text_fallback(self):
         temps = {
@@ -125,7 +125,7 @@ class HardwareInfoTests(unittest.TestCase):
                               "label": "CPUTIN", "value": 36.0},
         }
         cpu, gpu = gui.cpu_gpu_temp_text(temps)
-        self.assertEqual(cpu, "CPUTIN 36°C")
+        self.assertEqual(cpu, "36°C")     # fallback CPUTIN
         self.assertEqual(gpu, "—")
         self.assertEqual(gui.cpu_gpu_temp_text({}), ("—", "—"))
 
@@ -135,13 +135,11 @@ class WidgetHelperTests(unittest.TestCase):
         self.widget = load_module("fan_hub_widget", "fan-hub-widget.py")
 
     def test_format_temps(self):
-        self.assertEqual(self.widget.format_temps(45.2, (49.6, 60.4)),
-                         "CPU 45°C   GPU 50°/60°")
-        self.assertEqual(self.widget.format_temps(None, (None, None)), "")
-        self.assertEqual(self.widget.format_temps(50.0, (None, None)),
-                         "CPU 50°C")
-        self.assertEqual(self.widget.format_temps(None, (40.0, None)),
-                         "GPU 40°")
+        self.assertEqual(self.widget.format_temps(45.2, 49.6),
+                         "CPU 45°C   GPU 50°C")
+        self.assertEqual(self.widget.format_temps(None, None), "")
+        self.assertEqual(self.widget.format_temps(50.0, None), "CPU 50°C")
+        self.assertEqual(self.widget.format_temps(None, 40.0), "GPU 40°C")
 
 
 class GuiIntegrationTests(unittest.TestCase):

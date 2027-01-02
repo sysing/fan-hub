@@ -37,7 +37,7 @@ DIM = "#8b93a7"
 ACCENT = "#4da6ff"
 GOOD = "#4ade80"
 WARN = "#fbbf24"
-CHANNEL_COLORS = [ACCENT, GOOD, WARN, "#c46bff", "#ff6b6b"]
+CHANNEL_COLORS = [ACCENT, GOOD, "#ffb84d", "#c46bff", "#ff6b6b"]
 
 DEFAULT_CURVE = {
     "temp": "k10temp:temp1",
@@ -205,19 +205,15 @@ def detect_models():
 
 
 def cpu_gpu_temp_text(temps):
-    """Return (cpu_text, gpu_text) formatted from discover()'s temps dict."""
+    """Return single (cpu_text, gpu_text) temps from discover()'s temps dict."""
     def pick(name, wanted):
-        items = []
-        for t in temps.values():
-            if t.get("name") == name and t.get("label") in wanted:
-                items.append((wanted.index(t["label"]), t["label"], t["value"]))
-        items.sort()
-        def disp(lbl):
-            return lbl if lbl[:1].isupper() else lbl.capitalize()
-        return "  ·  ".join(f"{disp(label)} {value:.0f}°C"
-                            for _, label, value in items)
+        for label in wanted:
+            for t in temps.values():
+                if t.get("name") == name and t.get("label") == label:
+                    return f"{t['value']:.0f}°C"
+        return ""
 
-    cpu = pick("k10temp", ["Tctl", "Tccd1"]) or pick("nct6792", ["CPUTIN"])
+    cpu = pick("k10temp", ["Tctl"]) or pick("nct6792", ["CPUTIN"])
     gpu = pick("amdgpu", ["edge", "junction", "mem"])
     return cpu or "—", gpu or "—"
 
@@ -623,27 +619,28 @@ class FanHubGui(tk.Tk):
         hw.columnconfigure(0, weight=1, uniform="hw")
         hw.columnconfigure(1, weight=1, uniform="hw")
 
-        cbox = tk.Frame(hw, bg=CARD)
-        cbox.grid(row=0, column=0, sticky="ew", padx=14, pady=9)
-        tk.Label(cbox, text="CPU", bg=CARD, fg=ACCENT,
-                 font=("Sans", 8, "bold")).pack(anchor="w")
-        tk.Label(cbox, text=self.cpu_model[:44], bg=CARD, fg=FG,
-                 font=("Sans", 10, "bold")).pack(anchor="w")
-        self.lbl_cpu_temp = tk.Label(cbox, text="—", bg=CARD, fg=DIM,
-                                     font=("Sans", 9))
-        self.lbl_cpu_temp.pack(anchor="w")
+        def hw_box(parent, col, label, color, model):
+            box = tk.Frame(parent, bg=CARD)
+            box.grid(row=0, column=col, sticky="ew", padx=14, pady=9)
+            box.columnconfigure(0, weight=1)
+            top = tk.Frame(box, bg=CARD)
+            top.grid(row=0, column=0, sticky="ew")
+            dot = tk.Canvas(top, width=10, height=10, bg=CARD,
+                            highlightthickness=0, bd=0)
+            dot.pack(side="left", padx=(0, 6))
+            dot.create_oval(1, 1, 9, 9, fill=color, outline="")
+            tk.Label(top, text=label, bg=CARD, fg=color,
+                     font=("Sans", 9, "bold")).pack(side="left")
+            temp = tk.Label(top, text="—", bg=CARD, fg=FG,
+                            font=("Sans", 13, "bold"))
+            temp.pack(side="right")
+            tk.Label(box, text=model[:46], bg=CARD, fg=DIM,
+                     font=("Sans", 9)).grid(row=1, column=0, sticky="w", pady=(2, 0))
+            return temp
 
-        tk.Frame(hw, bg=LINE, width=1).grid(row=0, column=0, sticky="ns",
-                                            pady=8, padx=(0, 0))
-        gbox = tk.Frame(hw, bg=CARD)
-        gbox.grid(row=0, column=1, sticky="ew", padx=14, pady=9)
-        tk.Label(gbox, text="GPU", bg=CARD, fg=GOOD,
-                 font=("Sans", 8, "bold")).pack(anchor="w")
-        tk.Label(gbox, text=self.gpu_model[:44], bg=CARD, fg=FG,
-                 font=("Sans", 10, "bold")).pack(anchor="w")
-        self.lbl_gpu_temp = tk.Label(gbox, text="—", bg=CARD, fg=DIM,
-                                     font=("Sans", 9))
-        self.lbl_gpu_temp.pack(anchor="w")
+        self.lbl_cpu_temp = hw_box(hw, 0, "CPU", CHANNEL_COLORS[0], self.cpu_model)
+        tk.Frame(hw, bg=LINE, width=1).grid(row=0, column=0, sticky="ns", pady=8)
+        self.lbl_gpu_temp = hw_box(hw, 1, "GPU", CHANNEL_COLORS[2], self.gpu_model)
 
         # tab bar
         tabbar = tk.Frame(outer, bg=BG)

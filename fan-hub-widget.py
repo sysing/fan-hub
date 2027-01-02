@@ -86,9 +86,9 @@ def discover():
 
 
 def temp_summary():
-    """Return (cpu_temp_c, (gpu_edge_c, gpu_junction_c)) from hwmon."""
+    """Return (cpu_temp_c, gpu_temp_c) from hwmon (one temp each)."""
     cpu = None
-    gpu = (None, None)
+    gpu = None
     for h in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
         name = read_str(os.path.join(h, "name"))
         if name == "k10temp":
@@ -96,10 +96,9 @@ def temp_summary():
             if v is not None:
                 cpu = v / 1000.0
         elif name == "amdgpu":
-            e = read_int(os.path.join(h, "temp1_input"))
-            j = read_int(os.path.join(h, "temp2_input"))
-            gpu = (e / 1000.0 if e is not None else None,
-                   j / 1000.0 if j is not None else None)
+            v = read_int(os.path.join(h, "temp1_input"))
+            if v is not None:
+                gpu = v / 1000.0
     return cpu, gpu
 
 
@@ -108,11 +107,8 @@ def format_temps(cpu, gpu):
     parts = []
     if cpu is not None:
         parts.append(f"CPU {cpu:.0f}°C")
-    if gpu and gpu[0] is not None:
-        s = f"GPU {gpu[0]:.0f}°"
-        if gpu[1] is not None:
-            s += f"/{gpu[1]:.0f}°"
-        parts.append(s)
+    if gpu is not None:
+        parts.append(f"GPU {gpu:.0f}°C")
     return "   ".join(parts)
 
 
