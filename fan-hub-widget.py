@@ -168,6 +168,54 @@ def load_labels():
     return labels
 
 
+def parse_monitors(text):
+    """Parse `xrandr --listmonitors` into (x, y, w, h, primary) tuples."""
+    monitors = []
+    pattern = re.compile(
+        r"^\s*\d+:\s+\+?(\*)?\S+\s+"
+        r"(\d+)(?:/\d+)?x(\d+)(?:/\d+)?\+(-?\d+)\+(-?\d+)")
+    for line in text.splitlines():
+        m = pattern.match(line)
+        if not m:
+            continue
+        w, h, x, y = (int(m.group(i)) for i in (2, 3, 4, 5))
+        monitors.append((x, y, w, h, bool(m.group(1))))
+    return monitors
+
+
+def query_monitors():
+    """Return monitor rectangles from xrandr, or [] if unavailable."""
+    try:
+        res = subprocess.run(
+            ["xrandr", "--listmonitors"], capture_output=True, text=True,
+            timeout=2)
+        if res.returncode == 0:
+            return parse_monitors(res.stdout)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return []
+
+
+def resolve_position(monitors, fallback, saved, w, h):
+    """Pick an on-screen top-left for the widget on a (possibly irregular)
+    multi-monitor layout. Invalid/offscreen saved positions fall back to the
+    top-right of the primary monitor."""
+    if not monitors:
+        monitors = [(fallback[0], fallback[1], fallback[2], fallback[3],
+                     True)]
+    primary = next((m for m in monitors if m[4]), monitors[0])
+    mx, my, mw, mh, _ = primary
+    default = (mx + max(0, mw - w - 24), my + 24)
+    if saved is None:
+        return default
+    sx, sy = saved
+    for mx, my, mw, mh, _ in monitors:
+        if mx <= sx < mx + mw and my <= sy < my + mh:
+            return (max(mx, min(sx, mx + mw - w)),
+                    max(my, min(sy, my + mh - h)))
+    return default
+
+
 class FanWidget(tk.Tk):
     def __init__(self):
         super().__init__(className="fan-hub-widget")
@@ -225,11 +273,8 @@ class FanWidget(tk.Tk):
             pos = (int(p["x"]), int(p["y"]))
         except (OSError, ValueError, KeyError, TypeError):
             pass
-        if pos is None:
-            pos = (self.winfo_screenwidth() - w - 24, 24)
-        # keep it on-screen
-        x = max(0, min(pos[0], self.winfo_screenwidth() - w))
-        y = max(0, min(pos[1], self.winfo_screenheight() - max(h, 60)))
+        fallback = (0, 0, self.winfo_screenwidth(), self.winfo_screenheight())
+        x, y = resolve_position(query_monitors(), fallback, pos, w, h)
         self.geometry(f"{w}x{h}+{x}+{y}")
 
     def _save_pos(self):

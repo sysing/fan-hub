@@ -185,6 +185,50 @@ class WidgetHelperTests(unittest.TestCase):
         self.assertIsNone(self.widget.cpu_usage_percent(None, (1, 1)))
         self.assertIsNone(self.widget.cpu_usage_percent((5, 1), (5, 2)))
 
+    def test_parse_monitors(self):
+        text = ("Monitors: 2\n"
+                " 0: +*DP-3 2560/597x1440/336+1080+304  DP-3\n"
+                " 1: +HDMI-A-1 1080/527x1920/296+0+0  HDMI-A-1\n")
+        self.assertEqual(self.widget.parse_monitors(text), [
+            (1080, 304, 2560, 1440, True),
+            (0, 0, 1080, 1920, False),
+        ])
+
+    def test_resolve_position_defaults_to_primary_monitor(self):
+        monitors = [(1080, 304, 2560, 1440, True),
+                    (0, 0, 1080, 1920, False)]
+        # The virtual-screen top-right (3386, 24) is dead space between
+        # monitors here; default placement must stay inside the primary.
+        self.assertEqual(
+            self.widget.resolve_position(
+                monitors, (0, 0, 3640, 1920), None, 230, 137),
+            (3386, 328))
+
+    def test_resolve_position_saved_position(self):
+        monitors = [(1080, 304, 2560, 1440, True),
+                    (0, 0, 1080, 1920, False)]
+        # Valid secondary-monitor position is preserved.
+        self.assertEqual(
+            self.widget.resolve_position(
+                monitors, (0, 0, 3640, 1920), (10, 100), 230, 137),
+            (10, 100))
+        # Position in dead space falls back to primary top-right.
+        self.assertEqual(
+            self.widget.resolve_position(
+                monitors, (0, 0, 3640, 1920), (3386, 24), 230, 137),
+            (3386, 328))
+        # Partially off-screen on a valid monitor gets clamped there.
+        self.assertEqual(
+            self.widget.resolve_position(
+                monitors, (0, 0, 3640, 1920), (1000, 100), 230, 137),
+            (850, 100))
+
+    def test_resolve_position_without_xrandr(self):
+        self.assertEqual(
+            self.widget.resolve_position(
+                [], (0, 0, 3640, 1920), (3400, 1800), 230, 137),
+            (3400, 1783))
+
 
 class GuiIntegrationTests(unittest.TestCase):
     """Instantiate the GUI against a fake hwmon tree (needs a display)."""
